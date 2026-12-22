@@ -28,8 +28,23 @@ const MUTATIONS = [
   },
   {
     name: "busy 首訊轉址保護失效（X1：第一則回應被重置）",
-    find: "if (wasNonConvo && PLATFORM.isExistingConversationPath(location.pathname) && busy) {",
+    find: "if (wasNonConvo && intoConvo && busy) {",
     replace: "if (false) {",
+  },
+  {
+    name: "暫時路徑不算進入對話（ChatGPT /c/local-chatgpt%3A… 首訊回應被重置）",
+    find: "typeof PLATFORM.isPendingConversationPath === \"function\" && PLATFORM.isPendingConversationPath(p);",
+    replace: "false;",
+  },
+  {
+    name: "書封未翻開就 startIntro（開場白寫兩次）",
+    find: "    if (overlay.querySelector(\"#rd-cover\")) return;\n",
+    replace: "",
+  },
+  {
+    name: "cleanText 暫存容器改回 visibility:hidden（Chrome 159 innerText 取出空字串）",
+    find: "opacity:0;pointer-events:none;white-space:pre-wrap;",
+    replace: "visibility:hidden;white-space:pre-wrap;",
   },
   {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
