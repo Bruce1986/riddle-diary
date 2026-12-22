@@ -514,11 +514,28 @@ describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
     </main>`).window;
   const sel = chatgptPlatform.selectors;
 
+  // 外層 key 與內層 response 容器可能同時命中（巢狀），content.js 會以 outermost() 去巢狀；
+  // 這裡要守的是「命中的每個節點都屬於助理回覆、不含使用者訊息」。
   it("response 對到助理訊息、不對到使用者訊息", () => {
     const nodes = [...document.querySelectorAll(sel.response)];
-    assert.strictEqual(nodes.length, 1);
-    assert.match(nodes[0].textContent, /墨水日記/);
-    assert.doesNotMatch(nodes[0].textContent, /你好/);
+    assert.ok(nodes.length >= 1, "至少對到一個節點");
+    for (const n of nodes) {
+      assert.match(n.textContent, /墨水日記/);
+      assert.doesNotMatch(n.textContent, /你好/);
+    }
+  });
+
+  // 2026-12-23 同站再測：助理訊息的 key 變成 "assistant-item"（前一天是 "assistant-message-0"），
+  // 兩次都穩定存在的是內層的 data-chatgpt-assistant-response。
+  it("助理 key 改成 assistant-item 時 response 仍對得到", () => {
+    const d = new JSDOM(`
+      <div data-transcript-key="user-message-1x4ldl1-0"><div>問題</div></div>
+      <div data-transcript-key="assistant-item" data-turn-response="answer">
+        <div data-chatgpt-assistant-response="" data-final-response=""><p>回覆內容</p></div>
+      </div>`).window.document;
+    const nodes = [...d.querySelectorAll(sel.response)];
+    assert.ok(nodes.length >= 1, "至少對到一個節點");
+    assert.ok(nodes.every((n) => /回覆內容/.test(n.textContent) && !/問題/.test(n.textContent)));
   });
 
   it("userMsg 對到使用者訊息、不對到助理訊息", () => {

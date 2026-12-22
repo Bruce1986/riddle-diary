@@ -40,12 +40,13 @@
         // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）
         'button[data-testid="stop-button"], button[aria-label*="Stop"], button[aria-label*="停止"]',
       // AI 回覆訊息容器
-      // 2026-12 改版後已無 data-message-author-role，改用 data-transcript-key（實測 chatgpt.com）；
-      // 舊屬性保留作 fallback。
+      // 2026-12 改版後已無 data-message-author-role。外層 data-transcript-key 的值會變
+      // （12-22 實測 "assistant-message-0"、12-23 實測 "assistant-item"），兩次都穩定存在的是
+      // 內層 data-chatgpt-assistant-response，以它為主；外層 key 只比對前綴。舊屬性保留作 fallback。
       response:
-        '[data-message-author-role="assistant"], [data-transcript-key^="assistant-message"]',
+        '[data-message-author-role="assistant"], [data-chatgpt-assistant-response], [data-transcript-key^="assistant-"]',
       // 使用者訊息容器
-      userMsg: '[data-message-author-role="user"], [data-transcript-key^="user-message"]',
+      userMsg: '[data-message-author-role="user"], [data-transcript-key^="user-"]',
       // 剔除無障礙標籤與按鈕等雜訊
       noise: '.sr-only, [class*="sr-only"], button',
       // 側邊欄歷史對話連結（URL 型如 /c/<uuid>）

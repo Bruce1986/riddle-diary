@@ -28,6 +28,10 @@ harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility
 - **開場白重複兩行**（Gemini 開頁、claude 按翻回後都重現）：書封還沒翻開時，換頁監看或翻回按鈕就先呼叫
   `startIntro`，翻開書封又呼叫一次。`startIntro` 開頭改為「書封還在就不動作」，交給 openBook。
 
+- **ChatGPT 助理訊息 key 會變**（12-23 再測）：外層 `data-transcript-key` 從前一天的 `assistant-message-0`
+  變成 `assistant-item`，selector 又對不到。改以兩次都存在的內層 `data-chatgpt-assistant-response` 為主，
+  外層 key 只比對 `assistant-`／`user-` 前綴；巢狀命中由 content.js 的 outermost() 去重。
+
 新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
 改版號以便區分）。
 
