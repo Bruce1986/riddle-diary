@@ -17,8 +17,19 @@ innerText 依規範略過 visibility 非 visible 的文字，Chrome 159 實測�
 harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility 的祖先決定）：換回舊 content.js
 有 10 多項轉紅、新版全綠。新增 chatgpt 新 DOM 的 selector 測試 2 條（舊 selectors 下轉紅）。
 
-**仍未處理**：Gemini 開場白重複出現兩次（未查）；ChatGPT／Gemini 的停止鍵 selector 在串流中是否對得到，
-待實機複測確認。
+**換載修正版複測（同日）再找到三個問題，一併修正：**
+
+- **ChatGPT 中文介面停止鍵**：aria-label 是「停止」、沒有 data-testid，原 selector 只認 `Stop` → 偵測不到串流。
+  三站 stopBtn 都補 `aria-label*="停止"`；claude 另補實測的 `data-testid="chat-input-stop"`。
+- **ChatGPT 首訊轉址經過暫時路徑**：實測 `/` →（約 1.6 秒）`/c/local-chatgpt%3A<uuid>` →（約 5.6 秒）`/c/<id>`。
+  暫時路徑不被 `isExistingConversationPath` 認得，busy 中的首訊轉址保護失效，日記被清空、回覆遺失。
+  平台檔新增選用的 `isPendingConversationPath`（目前只有 chatgpt 宣告），content.js 把「進入／離開暫時路徑」
+  都視為同一回合。harness 新增 `patchPlatforms` 選項，以 claude 夾具模擬兩段跳轉。
+- **開場白重複兩行**（Gemini 開頁、claude 按翻回後都重現）：書封還沒翻開時，換頁監看或翻回按鈕就先呼叫
+  `startIntro`，翻開書封又呼叫一次。`startIntro` 開頭改為「書封還在就不動作」，交給 openBook。
+
+新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
+改版號以便區分）。
 
 ## 2026-08-09 — CI 加上突變驗證 job
 

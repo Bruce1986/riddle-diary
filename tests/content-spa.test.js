@@ -93,6 +93,47 @@ describe("SPA 換頁", () => {
     h.cleanup();
   });
 
+  // chatgpt.com 2026-12 實測：首訊後網址先到暫時路徑 /c/local-chatgpt%3A<uuid>，
+  // 約 4 秒後才換成正式 /c/<id>。兩段跳轉都發生在 busy 中，都不得重置本回合。
+  it("首訊轉址保護：busy 中經過平台宣告的暫時路徑再到正式對話路徑，都不得重置", () => {
+    const h = createHarness({
+      url: "https://claude.ai/",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+      patchPlatforms: (platforms) => {
+        platforms.claude.isPendingConversationPath = (p) => /^\/chat\/local-/.test(p);
+      },
+    });
+    h.type("第一則訊息");
+    h.nav("/chat/local-abc"); // 暫時路徑
+    h.clock.tick(1400);
+    assert.ok(feedIncludes(h, "第一則訊息"), "轉到暫時路徑不得清空 feed");
+    assert.ok(feedIncludes(h, zh.ink_waiting), "轉到暫時路徑不得殺掉回應 watcher");
+    h.nav("/chat/real-id"); // 正式路徑
+    h.clock.tick(1400);
+    assert.ok(feedIncludes(h, "第一則訊息"), "暫時路徑→正式路徑不得清空 feed");
+    assert.ok(feedIncludes(h, zh.ink_waiting), "暫時路徑→正式路徑不得殺掉回應 watcher");
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(300 * 12);
+    assert.ok(feedIncludes(h, "第一則回覆"), "第一則回應應被渲染");
+    h.cleanup();
+  });
+
+  // 2026-12-22 實機：gemini.google.com 一開頁就換網址、claude.ai 按「翻回」後，
+  // 書封還沒翻開開場白就先寫進 feed，翻開書封又寫一次 → 開場白出現兩行。
+  it("書封未翻開時換頁：翻開後開場白只出現一次", () => {
+    const h = createHarness({ url: "https://claude.ai/", skipCover: false });
+    h.nav("/new"); // 書封還在時平台換網址 → 監看排程 startIntro
+    h.clock.tick(700 + 600);
+    h.click(h.doc.getElementById("rd-cover"));
+    h.clock.tick(900 + 300 * 80);
+    const intros = h.feedTexts().filter((x) => x === zh.intro_line);
+    assert.strictEqual(intros.length, 1, `開場白應只有一行，實際：${JSON.stringify(h.feedTexts())}`);
+    h.cleanup();
+  });
+
   it("導航到 /settings：隱藏 overlay；導回對話頁：自動重現並重鋪", () => {
     const h = createHarness({
       beforeLoad: (win, page) => page.addUserMsg("內容"),

@@ -528,3 +528,40 @@ describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
     assert.doesNotMatch(nodes[0].textContent, /墨水日記/);
   });
 });
+
+describe("chatgpt.isPendingConversationPath（首訊後的暫時路徑）", () => {
+  const f = chatgptPlatform.isPendingConversationPath;
+  it("實測暫時路徑（%3A 編碼）→ true", () => {
+    assert.strictEqual(f("/c/local-chatgpt%3A0c69fbca-43c6-425f-ac53-bccb56e88951"), true);
+  });
+  it("未編碼冒號 → true", () => {
+    assert.strictEqual(f("/c/local-chatgpt:0c69fbca-43c6-425f-ac53-bccb56e88951"), true);
+  });
+  it("正式對話路徑 → false（不能把正式對話當暫時路徑）", () => {
+    assert.strictEqual(f("/c/6b2a7ccd-7260-83ec-83b7-8bd8d98cef60"), false);
+  });
+  it("首頁與其他路徑 → false", () => {
+    assert.strictEqual(f("/"), false);
+    assert.strictEqual(f("/c/local-chatgpt%3A"), false);
+  });
+});
+
+// 中文介面的停止鍵：chatgpt.com 實測 aria-label「停止」、無 data-testid；
+// claude.ai 實測 data-testid="chat-input-stop"。對不到 → 偵測不到串流、回覆提早收尾或逾時。
+describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
+  const { JSDOM } = require("jsdom");
+  const doc = (html) => new JSDOM(html).window.document;
+  for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+    it(`${p.id}：aria-label="停止" 的按鈕 → 對得到`, () => {
+      assert.ok(doc('<button aria-label="停止"></button>').querySelector(p.selectors.stopBtn));
+    });
+  }
+  it('claude：data-testid="chat-input-stop" → 對得到', () => {
+    assert.ok(doc('<button data-testid="chat-input-stop"></button>').querySelector(claudePlatform.selectors.stopBtn));
+  });
+  it("一般按鈕（送出）→ 對不到", () => {
+    for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+      assert.equal(doc('<button aria-label="傳送"></button>').querySelector(p.selectors.stopBtn), null, p.id);
+    }
+  });
+});

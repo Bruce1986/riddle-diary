@@ -30,7 +30,7 @@
       sendBtn:
         'button[aria-label="Send message"], button[aria-label="Send Message"], button[data-testid="send-button"], fieldset button[type="submit"]',
       stopBtn:
-        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"]',
+        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"], button[data-testid="chat-input-stop"], button[aria-label*="停止"]',
       // 真正的回覆內文容器（依序嘗試）
       response:
         'div.font-claude-message, [data-testid="assistant-message"], div[data-is-streaming]',

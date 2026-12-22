@@ -37,7 +37,8 @@
         'button[data-testid="send-button"], button[aria-label*="Send"]',
       // 停止按鈕（僅串流中顯示）
       stopBtn:
-        'button[data-testid="stop-button"], button[aria-label*="Stop"]',
+        // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）
+        'button[data-testid="stop-button"], button[aria-label*="Stop"], button[aria-label*="停止"]',
       // AI 回覆訊息容器
       // 2026-12 改版後已無 data-message-author-role，改用 data-transcript-key（實測 chatgpt.com）；
       // 舊屬性保留作 fallback。
@@ -64,6 +65,12 @@
     // 既有對話頁：/c/<uuid>（20 位以上英數連字號）
     isExistingConversationPath: function (pathname) {
       return /^\/c\/[0-9a-f-]{20,}$/i.test(pathname);
+    },
+
+    // 首訊送出後的暫時路徑（2026-12 實測：/c/local-chatgpt%3A<uuid>，約 4 秒後換成正式 /c/<id>）。
+    // content.js 據此把兩段跳轉視為同一回合，不重置日記。
+    isPendingConversationPath: function (pathname) {
+      return /^\/c\/local-chatgpt(%3A|:)[0-9a-f-]{20,}$/i.test(pathname);
     },
 
     // ChatGPT 的輸入框為 ProseMirror contenteditable，寫入策略與 claude.ai 相同。

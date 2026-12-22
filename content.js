@@ -406,11 +406,19 @@
       // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
       // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
       // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
+      // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
+      // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
+      // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
+      const isPending = (p) =>
+        typeof PLATFORM.isPendingConversationPath === "function" && PLATFORM.isPendingConversationPath(p);
       let wasNonConvo = true;
       try {
-        wasNonConvo = !PLATFORM.isExistingConversationPath(new URL(oldUrl).pathname);
+        const oldPath = new URL(oldUrl).pathname;
+        wasNonConvo = isPending(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
       } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-      if (wasNonConvo && PLATFORM.isExistingConversationPath(location.pathname) && busy) {
+      const intoConvo =
+        PLATFORM.isExistingConversationPath(location.pathname) || isPending(location.pathname);
+      if (wasNonConvo && intoConvo && busy) {
         return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
       }
       // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
@@ -600,6 +608,9 @@
   }
 
   function startIntro() {
+    // 書封還沒翻開：開場交給 openBook（它會先移除書封再呼叫這裡）。否則換頁監看、
+    // 翻回按鈕等路徑會先在書封底下寫一次開場白，翻開後再寫一次 → 重複兩行。
+    if (overlay.querySelector("#rd-cover")) return;
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白

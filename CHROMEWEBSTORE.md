@@ -179,6 +179,7 @@ https://github.com/bruce1986/riddle-diary/issues
 |---------|------|---------|--------|
 | 0.3.1 | 2026-07-06 | 準備首次 Chrome Web Store 上架，調整 Manifest 與隱私政策宣告。 | Draft |
 | 0.4.0 | 2026-07-07 | 加入 ChatGPT 與 Gemini 平台支援；一個擴充，三大 AI 平台同款日記體驗。 | Draft |
+| 0.4.1 | 2026-12-22 | 修正新版 Chrome 下三站日記都顯示不出回覆；跟上 ChatGPT 改版；修正開場白重複。 | Draft |
 
 
 ## Review Notes
