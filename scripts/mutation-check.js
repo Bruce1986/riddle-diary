@@ -37,6 +37,11 @@ const MUTATIONS = [
     replace: "false;",
   },
   {
+    name: "既有對話仍前置人設（重載後原平台對話累積重複人設）",
+    find: "if (state.persona && !personaSent && !inExistingConvo) {",
+    replace: "if (state.persona && !personaSent) {",
+  },
+  {
     name: "書封未翻開就 startIntro（開場白寫兩次）",
     find: "    if (overlay.querySelector(\"#rd-cover\")) return;\n",
     replace: "",

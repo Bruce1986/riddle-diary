@@ -438,13 +438,15 @@ describe("送出與回應", () => {
     h.cleanup();
   });
 
-  it("persona 只在本次載入的第一則訊息前置一次", () => {
+  // 2026-12-23 owner 裁決 B：人設只在「新對話」的第一則前置；既有對話（重新整理、換對話）
+  // 不再前置，否則原平台的對話裡每重載一次就多一段重複人設。
+  it("persona 只在新對話的第一則訊息前置一次", () => {
     const personaZh = claudePlatform.personaLocales.zh_TW;
     const h = createHarness({
+      url: "https://claude.ai/new",
       beforeLoad: (win, page) => {
         page.addEditor();
         page.addSendBtn();
-        page.addUserMsg("既有訊息");
       },
     });
     h.clock.tick(400);
@@ -458,6 +460,20 @@ describe("送出與回應", () => {
     h.clock.tick(2000);
     h.type("訊息二");
     assert.equal(h.insertedTexts()[1], "訊息二", "第二則不得再前置 persona");
+    h.cleanup();
+  });
+
+  it("既有對話（重新整理後）送出：不前置 persona", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addUserMsg("既有訊息");
+      },
+    });
+    h.clock.tick(400);
+    h.type("接續的訊息");
+    assert.deepEqual(h.insertedTexts(), ["接續的訊息"], "既有對話不得再前置 persona");
     h.cleanup();
   });
 

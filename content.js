@@ -921,7 +921,13 @@
     if (pen) pen.placeholder = t("pen_placeholder_busy");
     ink(text, "rd-me");
     let toSend = text;
-    if (state.persona && !personaSent) {
+    // 人設只在「新對話」的第一則前置（owner 2026-12-23 裁決 B）：既有對話裡已帶過人設，
+    // 重新整理或換對話後再前置，只會在原平台的對話裡累積重複的人設段落。
+    const inExistingConvo =
+      PLATFORM.isExistingConversationPath(location.pathname) ||
+      (typeof PLATFORM.isPendingConversationPath === "function" &&
+        PLATFORM.isPendingConversationPath(location.pathname));
+    if (state.persona && !personaSent && !inExistingConvo) {
       toSend = getPersona() + text;
       personaSent = true;
     }

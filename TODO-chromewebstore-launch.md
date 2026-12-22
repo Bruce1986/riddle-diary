@@ -1,7 +1,7 @@
 # Chrome Web Store 上架工作單
 
 > Created: 2026-07-07
-> Target: v0.4.1 三平台首次上架審查（原 v0.4.0 未送審即發現回覆顯示不出來，12-22 修正後改版號）（送審前須過 T4-E live 驗證閘門，見 TODO-t4-multiplatform.md）
+> Target: v0.4.2 三平台首次上架審查（原 v0.4.0 未送審即發現回覆顯示不出來，12-22～23 修正；之後每次修改都改版號）（送審前須過 T4-E live 驗證閘門，見 TODO-t4-multiplatform.md）
 > 主 spec: [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md)
 > Roadmap: [TODO-20260619-1230.md](TODO-20260619-1230.md)
 

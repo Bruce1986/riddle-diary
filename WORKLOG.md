@@ -35,8 +35,13 @@ harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility
 - **Claude 回覆尾端多出時間戳**（12-23）：回覆元素內含訊息工具列 `data-testid="message-actions"`，
   其中 `<time>` 印出「just now」「4 hours ago」，跟著寫進日記。claude noise 補上工具列與 `time`。
 
-**觀察到但未改（既有設計，待 owner 決定）**：頁面重新載入或換對話後，下一則訊息會再前置一次人設
-（`personaSent` 每次載入重置，v0.3.1 起就是如此），既有對話因此累積重複的人設前綴；日記端會濾掉、看不到。
+**人設只在新對話前置**（owner 12-23 裁決 B）：原本頁面重新載入或換對話後，下一則訊息會再前置一次人設
+（`personaSent` 每次載入重置，v0.3.1 起如此），原平台的既有對話因此累積重複人設。改為目前路徑是既有對話
+（或暫時對話路徑）就不前置；三站新對話路徑（/new、/、/app）皆確認不被誤判為既有對話。
+
+**版號規則**（owner 12-23）：每次修改都改版號（本 PR 0.4.0 → 0.4.1 → 0.4.2）。`package-extension.sh`
+打包時在 ZIP 內的 manifest 寫入 `version_name`＝「版號 (commit)」，工作區不乾淨加 `-dirty`；
+Chrome 的 `version` 只收純數字，commit 只能放 version_name。repo 裡的 manifest 不含 version_name。
 **偶發未重現**：Gemini 新對話第一則曾只浮現前 7 字（完整 60 字），同條件再測一次正常，原因未確定。
 
 新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
