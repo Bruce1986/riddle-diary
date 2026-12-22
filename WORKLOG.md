@@ -32,6 +32,13 @@ harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility
   變成 `assistant-item`，selector 又對不到。改以兩次都存在的內層 `data-chatgpt-assistant-response` 為主，
   外層 key 只比對 `assistant-`／`user-` 前綴；巢狀命中由 content.js 的 outermost() 去重。
 
+- **Claude 回覆尾端多出時間戳**（12-23）：回覆元素內含訊息工具列 `data-testid="message-actions"`，
+  其中 `<time>` 印出「just now」「4 hours ago」，跟著寫進日記。claude noise 補上工具列與 `time`。
+
+**觀察到但未改（既有設計，待 owner 決定）**：頁面重新載入或換對話後，下一則訊息會再前置一次人設
+（`personaSent` 每次載入重置，v0.3.1 起就是如此），既有對話因此累積重複的人設前綴；日記端會濾掉、看不到。
+**偶發未重現**：Gemini 新對話第一則曾只浮現前 7 字（完整 60 字），同條件再測一次正常，原因未確定。
+
 新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
 改版號以便區分）。
 

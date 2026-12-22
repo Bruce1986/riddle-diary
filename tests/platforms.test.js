@@ -582,3 +582,24 @@ describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
     }
   });
 });
+
+// claude.ai 2026-12-23 實測：回覆元素內含訊息工具列（data-testid="message-actions"，role=toolbar），
+// 裡面的 <time> 會印出「just now」「4 hours ago」，沒濾掉就會跟著寫進日記回覆尾端。
+describe("claude noise 濾掉回覆內的訊息工具列與時間戳", () => {
+  const { JSDOM } = require("jsdom");
+  it("剔除 noise 後只剩回覆正文", () => {
+    const d = new JSDOM(`
+      <div data-testid="assistant-message">
+        <h3 class="sr-only">Claude responded: 回覆正文</h3>
+        <div><p>回覆正文</p></div>
+        <div class="cds-message-actions-outset">
+          <div data-testid="message-actions" role="toolbar" aria-label="Message actions">
+            <time datetime="2026-12-22T17:48:03.301Z"><span aria-hidden="true">just now</span></time>
+          </div>
+        </div>
+      </div>`).window.document;
+    const node = d.querySelector(claudePlatform.selectors.response);
+    node.querySelectorAll(claudePlatform.selectors.noise).forEach((e) => e.remove());
+    assert.strictEqual(node.textContent.replace(/\s+/g, ""), "回覆正文");
+  });
+});

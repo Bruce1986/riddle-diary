@@ -37,8 +37,9 @@
       // 使用者訊息（載入既有對話用）。實測 claude.ai 用 [data-testid="user-message"]
       userMsg: '[data-testid="user-message"], div.font-user-message',
       // 擷取內文時要剔除的雜訊：無障礙標籤、按鈕、思考/推理區塊
+      // 2026-12-23 實測：回覆元素內含訊息工具列（message-actions，含 <time>「just now」），一併剔除
       noise:
-        '.sr-only, [class*="sr-only"], button, details, [data-testid*="thinking" i], [class*="thinking" i], [aria-label*="thinking" i]',
+        '.sr-only, [class*="sr-only"], button, details, [data-testid*="thinking" i], [class*="thinking" i], [aria-label*="thinking" i], [data-testid="message-actions"], [role="toolbar"], time',
       // 側邊欄的歷史對話連結（每筆對話 = 一個 /chat/<id> 連結）
       historyItem:
         'nav a[href^="/chat/"], aside a[href^="/chat/"], [data-testid*="nav" i] a[href^="/chat/"]',
