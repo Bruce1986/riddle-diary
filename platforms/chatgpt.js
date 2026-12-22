@@ -39,9 +39,12 @@
       stopBtn:
         'button[data-testid="stop-button"], button[aria-label*="Stop"]',
       // AI 回覆訊息容器
-      response: '[data-message-author-role="assistant"]',
+      // 2026-12 改版後已無 data-message-author-role，改用 data-transcript-key（實測 chatgpt.com）；
+      // 舊屬性保留作 fallback。
+      response:
+        '[data-message-author-role="assistant"], [data-transcript-key^="assistant-message"]',
       // 使用者訊息容器
-      userMsg: '[data-message-author-role="user"]',
+      userMsg: '[data-message-author-role="user"], [data-transcript-key^="user-message"]',
       // 剔除無障礙標籤與按鈕等雜訊
       noise: '.sr-only, [class*="sr-only"], button',
       // 側邊欄歷史對話連結（URL 型如 /c/<uuid>）

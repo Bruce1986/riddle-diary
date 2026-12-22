@@ -247,6 +247,15 @@ function createHarness(options = {}) {
       "P", "DIV", "LI", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "TR",
       "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "ARTICLE", "HR",
     ]);
+    // 真瀏覽器（Chrome 159 實測）的 innerText 會略過 visibility 非 visible 的文字；
+    // 以 inline style 近似：最近一個有明確 visibility 的祖先（含自身）決定是否可見。
+    const isHidden = (el) => {
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        const v = e.style && e.style.visibility;
+        if (v) return v !== "visible";
+      }
+      return false;
+    };
     Object.defineProperty(win.HTMLElement.prototype, "innerText", {
       configurable: true,
       get() {
@@ -254,6 +263,7 @@ function createHarness(options = {}) {
         (function walk(node) {
           for (const child of node.childNodes) {
             if (child.nodeType === 3) {
+              if (isHidden(child.parentElement)) continue;
               parts.push(child.data);
             } else if (child.nodeType === 1) {
               if (child.tagName === "BR") { parts.push("\n"); continue; }

@@ -1,5 +1,25 @@
 # WORKLOG
 
+## 2026-12-22 — 修三站日記都顯示不出回覆（Chrome 159 innerText＋ChatGPT 改版）
+
+**症狀**（Claude in Chrome 三站實測，Chrome 159）：三站「寫字→送出」都成功、AI 也照人設回覆，
+但日記都卡在「墨水正在紙頁上凝聚……」後逾時（no_echo）；ChatGPT 首訊轉到 `/c/<id>` 後顯示 load_fail。
+
+**根因 1（三站共通）**：`cleanText` 把 clone 掛進 `visibility:hidden` 的 `#rd-text-holder` 再取 `innerText`。
+innerText 依規範略過 visibility 非 visible 的文字，Chrome 159 實測連 `<div style="visibility:hidden"><p>abc</p></div>`
+都取出空字串 → 每則回覆都被當成空的。改為移出畫面＋`opacity:0; pointer-events:none`＋`aria-hidden`；
+同一則回覆在頁面上實測：hidden 版 0 字、新版 249 字。
+
+**根因 2（ChatGPT）**：chatgpt.com 已無 `data-message-author-role`，改用
+`data-transcript-key="user-message-…"`／`"assistant-message-N"`。selectors 補上新屬性、舊的留作 fallback。
+
+**測試**：jsdom 沒有 innerText，harness 的近似版原本不管 visibility，所以這個 bug 測試抓不到。
+harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility 的祖先決定）：換回舊 content.js
+有 10 多項轉紅、新版全綠。新增 chatgpt 新 DOM 的 selector 測試 2 條（舊 selectors 下轉紅）。
+
+**仍未處理**：Gemini 開場白重複出現兩次（未查）；ChatGPT／Gemini 的停止鍵 selector 在串流中是否對得到，
+待實機複測確認。
+
 ## 2026-08-09 — CI 加上突變驗證 job
 
 PR #4 留下的 follow-up：CI 只跑 lint + test，不跑 `npm run test:mutation`，

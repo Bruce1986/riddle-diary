@@ -865,8 +865,11 @@
       if (!rdTextHolder) {
         rdTextHolder = document.createElement("div");
         rdTextHolder.id = "rd-text-holder";
+        rdTextHolder.setAttribute("aria-hidden", "true");
+        // 不可用 visibility:hidden：innerText 依規範會略過 visibility 非 visible 的文字，
+        // Chrome 159 實測整段回覆取出空字串（三站日記都顯示不出回覆）。改用移出畫面＋透明。
         rdTextHolder.style.cssText =
-          "position:absolute;left:-99999px;top:0;width:640px;visibility:hidden;white-space:pre-wrap;";
+          "position:absolute;left:-99999px;top:0;width:640px;opacity:0;pointer-events:none;white-space:pre-wrap;";
         document.documentElement.appendChild(rdTextHolder);
       }
     }

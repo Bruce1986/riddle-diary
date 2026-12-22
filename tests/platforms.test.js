@@ -494,3 +494,37 @@ describe("writeStrategy enum", () => {
 // 註：「manifest 載入順序」測試已移到 tests/manifest-load.test.js。
 // node --test 各測試檔在獨立 process 執行，那裡有天然乾淨的環境，
 // 不需在此檔做 require.cache 備份/還原的脆弱操作。
+
+// 2026-12-22 chatgpt.com 實測 DOM（節錄結構）：已無 data-message-author-role，
+// 改以 data-transcript-key 區分使用者／助理訊息。selectors 必須對得到新結構，
+// 否則送出後轉到 /c/<id> 時會找不到任何訊息而顯示 load_fail。
+describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
+  const { JSDOM } = require("jsdom");
+  const { document } = new JSDOM(`
+    <main>
+      <div data-transcript-key="user-message-1x4ldl1-0">
+        <h4 class="sr-only">你說：</h4><div>你好，請用一句話介紹你自己。</div>
+      </div>
+      <div data-transcript-key="assistant-message-0" data-turn-response="answer">
+        <h4 class="sr-only">ChatGPT 說：</h4>
+        <div data-chatgpt-assistant-response="" data-final-response="">
+          <p>我是「墨水日記」。</p>
+        </div>
+      </div>
+    </main>`).window;
+  const sel = chatgptPlatform.selectors;
+
+  it("response 對到助理訊息、不對到使用者訊息", () => {
+    const nodes = [...document.querySelectorAll(sel.response)];
+    assert.strictEqual(nodes.length, 1);
+    assert.match(nodes[0].textContent, /墨水日記/);
+    assert.doesNotMatch(nodes[0].textContent, /你好/);
+  });
+
+  it("userMsg 對到使用者訊息、不對到助理訊息", () => {
+    const nodes = [...document.querySelectorAll(sel.userMsg)];
+    assert.strictEqual(nodes.length, 1);
+    assert.match(nodes[0].textContent, /你好/);
+    assert.doesNotMatch(nodes[0].textContent, /墨水日記/);
+  });
+});
