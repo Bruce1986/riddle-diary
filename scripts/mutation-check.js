@@ -33,8 +33,8 @@ const MUTATIONS = [
   },
   {
     name: "暫時路徑不算進入對話（ChatGPT /c/local-chatgpt%3A… 首訊回應被重置）",
-    find: "typeof PLATFORM.isPendingConversationPath === \"function\" && PLATFORM.isPendingConversationPath(p);",
-    replace: "false;",
+    find: "typeof PLATFORM.isPendingConversationPath === \"function\" &&\n      PLATFORM.isPendingConversationPath(pathname)",
+    replace: "false",
   },
   {
     name: "既有對話仍前置人設（重載後原平台對話累積重複人設）",

@@ -24,6 +24,14 @@
     return;
   }
 
+  // 首訊送出後的暫時對話路徑（選用；目前只有 chatgpt.com 的 /c/local-chatgpt%3A<uuid>）。
+  function isPendingConversationPath(pathname) {
+    return (
+      typeof PLATFORM.isPendingConversationPath === "function" &&
+      PLATFORM.isPendingConversationPath(pathname)
+    );
+  }
+
   // i18n helper（messages.js + i18n.js 注入後掛在 globalThis.RiddleDiary.i18n）
   const _i18n = (globalThis.RiddleDiary && globalThis.RiddleDiary.i18n) || null;
   function t(key) {
@@ -409,15 +417,13 @@
       // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
       // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
       // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
-      const isPending = (p) =>
-        typeof PLATFORM.isPendingConversationPath === "function" && PLATFORM.isPendingConversationPath(p);
       let wasNonConvo = true;
       try {
         const oldPath = new URL(oldUrl).pathname;
-        wasNonConvo = isPending(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
+        wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
       } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
       const intoConvo =
-        PLATFORM.isExistingConversationPath(location.pathname) || isPending(location.pathname);
+        PLATFORM.isExistingConversationPath(location.pathname) || isPendingConversationPath(location.pathname);
       if (wasNonConvo && intoConvo && busy) {
         return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
       }
@@ -925,8 +931,7 @@
     // 重新整理或換對話後再前置，只會在原平台的對話裡累積重複的人設段落。
     const inExistingConvo =
       PLATFORM.isExistingConversationPath(location.pathname) ||
-      (typeof PLATFORM.isPendingConversationPath === "function" &&
-        PLATFORM.isPendingConversationPath(location.pathname));
+      isPendingConversationPath(location.pathname);
     if (state.persona && !personaSent && !inExistingConvo) {
       toSend = getPersona() + text;
       personaSent = true;
