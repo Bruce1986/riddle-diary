@@ -42,9 +42,10 @@
       // AI 回覆訊息容器
       // 2026-12 改版後已無 data-message-author-role。外層 data-transcript-key 的值會變
       // （12-22 實測 "assistant-message-0"、12-23 實測 "assistant-item"），兩次都穩定存在的是
-      // 內層 data-chatgpt-assistant-response，以它為主；外層 key 只比對前綴。舊屬性保留作 fallback。
+      // 內層 data-chatgpt-assistant-response，只認它。不比對外層 key：outermost() 會留外層，
+      // 外層若另有非回覆的 assistant- 項目（例如推理摘要）就會被當成回覆寫進日記。舊屬性保留作 fallback。
       response:
-        '[data-message-author-role="assistant"], [data-chatgpt-assistant-response], [data-transcript-key^="assistant-"]',
+        '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]',
       // 使用者訊息容器
       userMsg: '[data-message-author-role="user"], [data-transcript-key^="user-"]',
       // 剔除無障礙標籤與按鈕等雜訊

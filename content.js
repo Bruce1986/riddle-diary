@@ -353,7 +353,14 @@
     if (activeResponseTimer) { clearInterval(activeResponseTimer); activeResponseTimer = null; }
     if (introPoll) { clearInterval(introPoll); introPoll = null; }
     if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
-    if (openBookTimer) { clearTimeout(openBookTimer); openBookTimer = null; }
+    if (openBookTimer) {
+      // 翻書動畫進行中被重置（換網址、闔上）：直接完成翻開、移除書封。只清計時器的話，
+      // 書封會停在透明的 rd-open 狀態永遠不移除（仍蓋在最上層吃點擊），開場白也被 startIntro 的書封守門擋下。
+      clearTimeout(openBookTimer);
+      openBookTimer = null;
+      const cover = overlay && overlay.querySelector("#rd-cover");
+      if (cover) cover.remove();
+    }
     if (trackStreamingTimer) { clearInterval(trackStreamingTimer); trackStreamingTimer = null; }
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
     // Gemini-review: 刻意「不」在此無條件清 lastRenderedNodes。chat→chat 切換時 resetState 會先跑，
@@ -932,13 +939,13 @@
     const inExistingConvo =
       PLATFORM.isExistingConversationPath(location.pathname) ||
       isPendingConversationPath(location.pathname);
-    if (state.persona && !personaSent && !inExistingConvo) {
-      toSend = getPersona() + text;
-      personaSent = true;
-    }
+    const withPersona = state.persona && !personaSent && !inExistingConvo;
+    if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
     if (sendToClaude(toSend)) {
+      // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
+      if (withPersona) personaSent = true;
       watchResponse(baseline, prev);
     } else {
       // 送出失敗：重置 busy 並清掉佇列（否則排隊中的訊息會永遠卡住），還原提示

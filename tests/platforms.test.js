@@ -538,6 +538,18 @@ describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
     assert.ok(nodes.every((n) => /回覆內容/.test(n.textContent) && !/問題/.test(n.textContent)));
   });
 
+  // 獨立審查 12-23：外層 key 也命中時，outermost() 會留外層，外層裡其他非回覆的文字會一起寫進日記。
+  it("response 只對到內層回覆容器，不對到外層 transcript 項目", () => {
+    const d = new JSDOM(`
+      <div data-transcript-key="assistant-item" data-turn-response="answer">
+        <div class="其他非回覆內容">推理摘要</div>
+        <div data-chatgpt-assistant-response="" data-final-response=""><p>回覆內容</p></div>
+      </div>`).window.document;
+    const nodes = [...d.querySelectorAll(sel.response)];
+    assert.strictEqual(nodes.length, 1);
+    assert.ok(nodes[0].hasAttribute("data-chatgpt-assistant-response"), "命中的應是內層回覆容器");
+  });
+
   it("userMsg 對到使用者訊息、不對到助理訊息", () => {
     const nodes = [...document.querySelectorAll(sel.userMsg)];
     assert.strictEqual(nodes.length, 1);
@@ -563,18 +575,22 @@ describe("chatgpt.isPendingConversationPath（首訊後的暫時路徑）", () =
   });
 });
 
-// 中文介面的停止鍵：chatgpt.com 實測 aria-label「停止」、無 data-testid；
+// 中文介面的停止鍵：chatgpt.com 實測 aria-label「停止」、無 data-testid；gemini 實測「停止回覆」；
 // claude.ai 實測 data-testid="chat-input-stop"。對不到 → 偵測不到串流、回覆提早收尾或逾時。
 describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
   const { JSDOM } = require("jsdom");
   const doc = (html) => new JSDOM(html).window.document;
-  for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
-    it(`${p.id}：aria-label="停止" 的按鈕 → 對得到`, () => {
-      assert.ok(doc('<button aria-label="停止"></button>').querySelector(p.selectors.stopBtn));
+  for (const [p, label] of [[chatgptPlatform, "停止"], [geminiPlatform, "停止回覆"]]) {
+    it(`${p.id}：aria-label="${label}" 的按鈕 → 對得到`, () => {
+      assert.ok(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn));
     });
   }
   it('claude：data-testid="chat-input-stop" → 對得到', () => {
     assert.ok(doc('<button data-testid="chat-input-stop"></button>').querySelector(claudePlatform.selectors.stopBtn));
+  });
+  // 獨立審查 12-23：claude 中文字樣未實機確認，不用子字串比對；常駐的「停止錄音」不得被當成串流中。
+  it("claude：aria-label 含「停止」的其他按鈕 → 對不到", () => {
+    assert.equal(doc('<button aria-label="停止錄音"></button>').querySelector(claudePlatform.selectors.stopBtn), null);
   });
   it("一般按鈕（送出）→ 對不到", () => {
     for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {

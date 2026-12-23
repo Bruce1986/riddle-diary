@@ -216,7 +216,7 @@ function makePage(win) {
 //   url            初始網址（預設 claude.ai 的既有對話頁）
 //   enabled        rd_enabled 初值（預設 true）
 //   skipCover      預設 true：設 rd_skipcover 讓 buildOverlay 直接 startIntro
-//   execCommand    "ok"（預設，回 true）| "fail"（回 false）| "absent"（不定義，走 catch）
+//   execCommand    "ok"（預設，回 true）| "fail"（回 false）| "failOnce"（第一次回 false、之後同 ok）| "absent"（不定義，走 catch）
 //   beforeLoad(win, page)  content script 載入前的 hook（佈置初始 DOM 等）
 //   patchPlatforms(platforms)  平台檔載入後、content.js 載入前的 hook（模擬其他平台的路由行為）
 function createHarness(options = {}) {
@@ -286,8 +286,10 @@ function createHarness(options = {}) {
     win.CSS.escape = (s) => String(s).replace(/[^a-zA-Z0-9_-]/g, (c) => "\\" + c);
   }
   const insertedTexts = [];
-  if (execCommand === "ok") {
+  if (execCommand === "ok" || execCommand === "failOnce") {
+    let failNext = execCommand === "failOnce";
     win.document.execCommand = (cmd, _ui, val) => {
+      if (failNext) { failNext = false; return false; }
       if (cmd === "insertText") insertedTexts.push(String(val));
       return true;
     };

@@ -29,8 +29,10 @@
       editor: 'div.ProseMirror[contenteditable="true"], div[contenteditable="true"]',
       sendBtn:
         'button[aria-label="Send message"], button[aria-label="Send Message"], button[data-testid="send-button"], fieldset button[type="submit"]',
+      // chat-input-stop 是 2026-12-23 實測的新版 testid（與介面語言無關）。中文介面的字樣未實機確認，
+      // 刻意不用「停止」子字串比對：常駐的「停止錄音」之類按鈕會讓回覆一直被判定為串流中。
       stopBtn:
-        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"], button[data-testid="chat-input-stop"], button[aria-label*="停止"]',
+        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"], button[data-testid="chat-input-stop"]',
       // 真正的回覆內文容器（依序嘗試）
       response:
         'div.font-claude-message, [data-testid="assistant-message"], div[data-is-streaming]',

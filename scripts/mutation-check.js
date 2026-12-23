@@ -37,9 +37,29 @@ const MUTATIONS = [
     replace: "false",
   },
   {
+    name: "目的地是暫時路徑不算進入對話（ChatGPT 首訊跳到 /c/local-chatgpt%3A… 時被重置）",
+    find: "PLATFORM.isExistingConversationPath(location.pathname) || isPendingConversationPath(location.pathname);",
+    replace: "PLATFORM.isExistingConversationPath(location.pathname);",
+  },
+  {
+    name: "暫時路徑上送出仍前置人設",
+    find: "      PLATFORM.isExistingConversationPath(location.pathname) ||\n      isPendingConversationPath(location.pathname);",
+    replace: "      PLATFORM.isExistingConversationPath(location.pathname);",
+  },
+  {
+    name: "送出前就標記已帶人設（第一則寫入失敗後重送不帶人設）",
+    find: "      if (withPersona) personaSent = true;\n      watchResponse(baseline, prev);",
+    replace: "      watchResponse(baseline, prev);",
+  },
+  {
+    name: "翻書動畫中被重置時沒移除書封（透明書封殘留、開場白被擋）",
+    find: "if (cover) cover.remove();\n    }",
+    replace: "\n    }",
+  },
+  {
     name: "既有對話仍前置人設（重載後原平台對話累積重複人設）",
-    find: "if (state.persona && !personaSent && !inExistingConvo) {",
-    replace: "if (state.persona && !personaSent) {",
+    find: "const withPersona = state.persona && !personaSent && !inExistingConvo;",
+    replace: "const withPersona = state.persona && !personaSent;",
   },
   {
     name: "書封未翻開就 startIntro（開場白寫兩次）",

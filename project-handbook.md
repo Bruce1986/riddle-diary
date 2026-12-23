@@ -7,7 +7,7 @@
 | **專案名稱** | 墨水日記 · Ink Diary |
 | **在生態系統中的角色** | 一個 Chrome 擴充（MV3），把 Claude、ChatGPT、Gemini 三大 AI 對話介面偽裝成手寫魔法日記：使用者落筆 → 轉交給已登入的 AI → 回應以墨水浮現 |
 | **開發優先順序** | 個人作品 / 興趣專案 |
-| **目前階段** | 開發中（v0.4.3，支援三大平台；2026-12-22 三站已實機送出＋收回覆，ChatGPT/Gemini 其餘 selectors 待 live 驗證） |
+| **目前階段** | 開發中（v0.4.4，支援三大平台；2026-12-22 三站已實機送出＋收回覆，ChatGPT/Gemini 其餘 selectors 待 live 驗證） |
 | **架構說明** | [README.md](README.md) |
 | **隱私說明** | [PRIVACY.md](PRIVACY.md) |
 | **開發日誌 / 路線圖** | [TODO-20260619-1230.md](TODO-20260619-1230.md) |
