@@ -603,3 +603,23 @@ describe("claude noise 濾掉回覆內的訊息工具列與時間戳", () => {
     assert.strictEqual(node.textContent.replace(/\s+/g, ""), "回覆正文");
   });
 });
+
+// claude.ai 2026-12-23 實測：開了延伸思考或工具時，回覆元素開頭有一塊 data-testid="TurnStatus"
+// （例：「Working out the solstice date in Taipei time.」），沒濾掉就會被當成日記回覆的第一段。
+describe("claude noise 濾掉回覆開頭的思考／工具狀態列", () => {
+  const { JSDOM } = require("jsdom");
+  it("剔除 TurnStatus 後只剩回覆正文", () => {
+    const d = new JSDOM(`
+      <div data-testid="assistant-message">
+        <div class="flex min-w-0 flex-col gap-5">
+          <div data-testid="TurnStatus" class="group/status">
+            <div class="cds-row-line"><span class="cds-row-label"><span class="cds-row-truncate text-secondary">Working out the solstice date in Taipei time.</span></span></div>
+          </div>
+          <div><div class="cjk-punctuation-text"><p>回覆正文</p></div></div>
+        </div>
+      </div>`).window.document;
+    const node = d.querySelector(claudePlatform.selectors.response);
+    node.querySelectorAll(claudePlatform.selectors.noise).forEach((e) => e.remove());
+    assert.strictEqual(node.textContent.replace(/\s+/g, ""), "回覆正文");
+  });
+});

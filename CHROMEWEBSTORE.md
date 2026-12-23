@@ -181,6 +181,7 @@ https://github.com/bruce1986/riddle-diary/issues
 | 0.4.0 | 2026-07-07 | 加入 ChatGPT 與 Gemini 平台支援；一個擴充，三大 AI 平台同款日記體驗。 | Draft |
 | 0.4.1 | 2026-12-22 | 修正新版 Chrome 下三站日記都顯示不出回覆；跟上 ChatGPT 改版；修正開場白重複。 | Draft |
 | 0.4.2 | 2026-12-23 | ChatGPT 回覆 selector 改抓穩定屬性；濾掉 Claude 回覆尾端時間戳；人設只在新對話第一則前置。 | Draft |
+| 0.4.3 | 2026-12-23 | 濾掉 Claude 回覆開頭的思考／工具狀態列（TurnStatus）。 | Draft |
 
 
 ## Review Notes

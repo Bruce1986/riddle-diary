@@ -1,6 +1,6 @@
 {
   "name": "riddle-diary",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "把 AI 聊天介面化為一本神秘的墨水日記",
   "scripts": {

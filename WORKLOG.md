@@ -42,6 +42,11 @@ harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility
 **版號規則**（owner 12-23）：每次修改都改版號（本 PR 0.4.0 → 0.4.1 → 0.4.2）。`package-extension.sh`
 打包時在 ZIP 內的 manifest 寫入 `version_name`＝「版號 (commit)」，工作區不乾淨加 `-dirty`；
 Chrome 的 `version` 只收純數字，commit 只能放 version_name。repo 裡的 manifest 不含 version_name。
+
+**12-23 22:20 實機驗收（v0.4.2 (fe35e57)）**：Claude 既有對話追加一則，新訊息不前置人設（使用者訊息 3 則、含人設仍 2 則）；
+新對話第一則前置人設恰一次；回覆尾端不再有時間戳。同輪發現：Claude 開延伸思考／工具時，回覆開頭有
+`data-testid="TurnStatus"` 狀態列（「Working out the solstice date in Taipei time.」）被寫進日記，
+加進 Claude noise（測試先紅後綠），版號 0.4.3。
 **偶發未重現**：Gemini 新對話第一則曾只浮現前 7 字（完整 60 字），同條件再測一次正常，原因未確定。
 
 新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
