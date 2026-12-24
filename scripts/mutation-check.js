@@ -48,8 +48,8 @@ const MUTATIONS = [
   },
   {
     name: "送出前就標記已帶人設（第一則寫入失敗後重送不帶人設）",
-    find: "      if (withPersona) personaSent = true;\n      watchResponse(baseline, prev);",
-    replace: "      watchResponse(baseline, prev);",
+    find: "if (withPersona) toSend = getPersona() + text;",
+    replace: "if (withPersona) { toSend = getPersona() + text; personaSent = true; }",
   },
   {
     name: "翻書動畫中被重置時沒移除書封（透明書封殘留、開場白被擋）",
