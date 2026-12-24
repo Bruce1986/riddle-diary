@@ -52,11 +52,6 @@ const MUTATIONS = [
     replace: "      watchResponse(baseline, prev);",
   },
   {
-    name: "等不到回覆時不重設已帶人設（沒送出去的第一則之後，新對話沒有人設）",
-    find: "          personaSent = false;\n          return finish(timer, waiting, null);",
-    replace: "          return finish(timer, waiting, null);",
-  },
-  {
     name: "翻書動畫中被重置時沒移除書封（透明書封殘留、開場白被擋）",
     find: "if (cover) cover.remove();\n    }",
     replace: "\n    }",
@@ -218,8 +213,8 @@ const MUTATIONS = [
   },
   {
     name: "死送 120 拍逾時移除（busy 永遠卡住）",
-    find: "        else if (ticks > 120) {",
-    replace: "        else if (false) {",
+    find: "        else if (ticks > 120) return finish(timer, waiting, null);",
+    replace: "",
   },
   {
     name: "trackIfStreaming 失效（載入中串流不再補渲染）",
