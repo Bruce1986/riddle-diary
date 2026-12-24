@@ -218,8 +218,8 @@ const MUTATIONS = [
   },
   {
     name: "死送 120 拍逾時移除（busy 永遠卡住）",
-    find: "        else if (ticks > 120) return finish(timer, waiting, null);",
-    replace: "",
+    find: "        else if (ticks > 120) {",
+    replace: "        else if (false) {",
   },
   {
     name: "trackIfStreaming 失效（載入中串流不再補渲染）",
