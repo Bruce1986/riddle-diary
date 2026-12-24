@@ -53,6 +53,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 node -e '
 const fs = require("fs");
+// node -e 沒有腳本路徑那一格：argv[0] 是 node，後面帶的參數從 argv[1] 起算（不是 argv[2]）
 const [commit, out] = process.argv.slice(1);
 const m = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
 m.version_name = m.version + " (" + commit + ")";
