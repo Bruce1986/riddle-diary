@@ -52,6 +52,11 @@ const MUTATIONS = [
     replace: "      watchResponse(baseline, prev);",
   },
   {
+    name: "等不到回覆時不重設已帶人設（沒送出去的第一則之後，新對話沒有人設）",
+    find: "          personaSent = false;\n          return finish(timer, waiting, null);",
+    replace: "          return finish(timer, waiting, null);",
+  },
+  {
     name: "翻書動畫中被重置時沒移除書封（透明書封殘留、開場白被擋）",
     find: "if (cover) cover.remove();\n    }",
     replace: "\n    }",

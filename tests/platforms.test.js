@@ -366,6 +366,18 @@ describe("ChatGPT isExistingConversationPath", () => {
     assert.strictEqual(isExistingConversationPath("/c/abc"), false);
   });
 
+  it("GPT／專案裡的對話 '/g/<slug>/c/<uuid>' → true", () => {
+    assert.strictEqual(
+      isExistingConversationPath("/g/g-abc123-helper/c/550e8400-e29b-41d4-a716-446655440000"),
+      true
+    );
+  });
+
+  it("GPT 首頁 '/g/<slug>'（還沒有對話）→ false", () => {
+    assert.strictEqual(isExistingConversationPath("/g/g-abc123-helper"), false);
+    assert.strictEqual(isExistingConversationPath("/g/g-abc123-helper/c/abc"), false);
+  });
+
   it("'/' → false", () => {
     assert.strictEqual(isExistingConversationPath("/"), false);
   });
@@ -514,7 +526,7 @@ describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
     </main>`).window;
   const sel = chatgptPlatform.selectors;
 
-  // 外層 key 與內層 response 容器可能同時命中（巢狀），content.js 會以 outermost() 去巢狀；
+  // response 只認內層回覆容器（外層 data-transcript-key 不比對）；
   // 這裡要守的是「命中的每個節點都屬於助理回覆、不含使用者訊息」。
   it("response 對到助理訊息、不對到使用者訊息", () => {
     const nodes = [...document.querySelectorAll(sel.response)];
@@ -589,9 +601,14 @@ describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
     assert.ok(doc('<button data-testid="chat-input-stop"></button>').querySelector(claudePlatform.selectors.stopBtn));
   });
   // 獨立審查 12-23：claude 中文字樣未實機確認，不用子字串比對；常駐的「停止錄音」不得被當成串流中。
-  it("claude：aria-label 含「停止」的其他按鈕 → 對不到", () => {
-    assert.equal(doc('<button aria-label="停止錄音"></button>').querySelector(claudePlatform.selectors.stopBtn), null);
-  });
+  // chatgpt、gemini 的中文字樣有實測，比對整個字串，同樣不收其他「停止…」按鈕。
+  for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+    it(`${p.id}：aria-label 含「停止」的其他按鈕 → 對不到`, () => {
+      for (const label of ["停止錄音", "停止朗讀", "停止聽寫"]) {
+        assert.equal(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn), null, label);
+      }
+    });
+  }
   it("一般按鈕（送出）→ 對不到", () => {
     for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
       assert.equal(doc('<button aria-label="傳送"></button>').querySelector(p.selectors.stopBtn), null, p.id);

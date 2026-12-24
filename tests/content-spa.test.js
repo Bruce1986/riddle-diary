@@ -541,6 +541,46 @@ describe("送出與回應", () => {
     h.cleanup();
   });
 
+  it("新對話第一則寫進輸入框但沒送出去（送出鍵一直不能按）：等不到回覆後，下一則仍前置 persona", () => {
+    const personaZh = claudePlatform.personaLocales.zh_TW;
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn().disabled = true;
+      },
+    });
+    h.clock.tick(400);
+    h.type("第一次");
+    h.clock.tick(300 * 125); // 超過 120 次輪詢仍沒有任何回覆
+    h.clock.tick(5000);
+    h.type("第二次");
+    const inserts = h.insertedTexts();
+    assert.equal(inserts.length, 2);
+    assert.ok(inserts[0].startsWith(personaZh), "第一則帶 persona");
+    assert.ok(inserts[1].startsWith(personaZh), "第一則沒送出去，第二則要再帶 persona");
+    h.cleanup();
+  });
+
+  it("新對話第一則已送出、網址已變成對話，只是等不到回覆：下一則不再前置 persona", () => {
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+    });
+    h.clock.tick(400);
+    h.type("第一次");
+    h.nav("/chat/abc-123");
+    h.clock.tick(300 * 125);
+    h.clock.tick(5000);
+    h.type("第二次");
+    const inserts = h.insertedTexts();
+    assert.equal(inserts[inserts.length - 1], "第二次", "對話已建立，不得再前置 persona");
+    h.cleanup();
+  });
+
   it("停在暫時對話路徑時送出：不前置 persona（該對話已由前一則帶過人設）", () => {
     const h = createHarness({
       url: "https://claude.ai/project/local-abc",

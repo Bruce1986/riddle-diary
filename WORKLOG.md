@@ -15,7 +15,7 @@ innerText 依規範略過 visibility 非 visible 的文字，Chrome 159 實測�
 
 **測試**：jsdom 沒有 innerText，harness 的近似版原本不管 visibility，所以這個 bug 測試抓不到。
 harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility 的祖先決定）：換回舊 content.js
-有 10 多項轉紅、新版全綠。新增 chatgpt 新 DOM 的 selector 測試 2 條（舊 selectors 下轉紅）。
+有 20 項轉紅、新版全綠。新增 chatgpt 新 DOM 的 selector 測試 2 條（舊 selectors 下轉紅）。
 
 **換載修正版複測（同日）再找到三個問題，一併修正：**
 

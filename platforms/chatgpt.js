@@ -37,8 +37,9 @@
         'button[data-testid="send-button"], button[aria-label*="Send"]',
       // 停止按鈕（僅串流中顯示）
       stopBtn:
-        // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）
-        'button[data-testid="stop-button"], button[aria-label*="Stop"], button[aria-label*="停止"]',
+        // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）。整個字串相等才算：
+        // 用子字串比對會連「停止朗讀」「停止聽寫」之類的按鈕一起對到，回覆會一直被判定為串流中。
+        'button[data-testid="stop-button"], button[aria-label*="Stop"], button[aria-label="停止"]',
       // AI 回覆訊息容器
       // 2026-12 改版後已無 data-message-author-role。外層 data-transcript-key 的值會變
       // （12-22 實測 "assistant-message-0"、12-23 實測 "assistant-item"），兩次都穩定存在的是
@@ -64,9 +65,10 @@
       );
     },
 
-    // 既有對話頁：/c/<uuid>（20 位以上英數連字號）
+    // 既有對話頁：/c/<uuid>（20 位以上英數連字號）。GPT／專案裡的對話前面多一段 /g/<slug>
+    // （isOverlayPath 也蓋 /g/…，日記會出現在這類頁面；這個網址形式未實機確認）。
     isExistingConversationPath: function (pathname) {
-      return /^\/c\/[0-9a-f-]{20,}$/i.test(pathname);
+      return /^(\/g\/[^/]+)?\/c\/[0-9a-f-]{20,}$/i.test(pathname);
     },
 
     // 首訊送出後的暫時路徑（2026-12 實測：/c/local-chatgpt%3A<uuid>，約 4 秒後換成正式 /c/<id>）。

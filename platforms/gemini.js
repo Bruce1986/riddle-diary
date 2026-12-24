@@ -38,7 +38,8 @@
         'button[aria-label="Send message"], .send-button-container button',
       // 停止按鈕（串流中才出現）
       stopBtn:
-        'button[aria-label="Stop response"], button[aria-label*="Stop"], button[aria-label*="停止"]',
+        // 中文介面實測是「停止回覆」。整個字串相等才算：子字串「停止」會連其他停止類按鈕一起對到。
+        'button[aria-label="Stop response"], button[aria-label*="Stop"], button[aria-label="停止回覆"]',
       // AI 回覆訊息容器
       response: '.model-response-container, message-content',
       // 使用者訊息容器

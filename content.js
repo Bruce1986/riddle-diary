@@ -1040,8 +1040,12 @@
 
       if (!appeared) {
         if (responseNodes().length > baseline || streaming) appeared = true;
-        else if (ticks > 120) return finish(timer, waiting, null);
-        else return;
+        else if (ticks > 120) {
+          // 等不到任何回覆：那一則可能沒送出去（例如送出鍵一直不能按），人設還留在輸入框裡。
+          // 下一則要再帶，否則這段新對話就沒有人設；網址已變成對話時 startTurn 本來就不會前置。
+          personaSent = false;
+          return finish(timer, waiting, null);
+        } else return;
       }
 
       const cur = latestResponseText();
