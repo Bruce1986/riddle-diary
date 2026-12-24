@@ -366,18 +366,6 @@ describe("ChatGPT isExistingConversationPath", () => {
     assert.strictEqual(isExistingConversationPath("/c/abc"), false);
   });
 
-  it("GPT／專案裡的對話 '/g/<slug>/c/<uuid>' → true", () => {
-    assert.strictEqual(
-      isExistingConversationPath("/g/g-abc123-helper/c/550e8400-e29b-41d4-a716-446655440000"),
-      true
-    );
-  });
-
-  it("GPT 首頁 '/g/<slug>'（還沒有對話）→ false", () => {
-    assert.strictEqual(isExistingConversationPath("/g/g-abc123-helper"), false);
-    assert.strictEqual(isExistingConversationPath("/g/g-abc123-helper/c/abc"), false);
-  });
-
   it("'/' → false", () => {
     assert.strictEqual(isExistingConversationPath("/"), false);
   });

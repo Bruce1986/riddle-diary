@@ -65,10 +65,9 @@
       );
     },
 
-    // 既有對話頁：/c/<uuid>（20 位以上英數連字號）。GPT／專案裡的對話前面多一段 /g/<slug>
-    // （isOverlayPath 也蓋 /g/…，日記會出現在這類頁面；這個網址形式未實機確認）。
+    // 既有對話頁：/c/<uuid>（20 位以上英數連字號）
     isExistingConversationPath: function (pathname) {
-      return /^(\/g\/[^/]+)?\/c\/[0-9a-f-]{20,}$/i.test(pathname);
+      return /^\/c\/[0-9a-f-]{20,}$/i.test(pathname);
     },
 
     // 首訊送出後的暫時路徑（2026-12 實測：/c/local-chatgpt%3A<uuid>，約 4 秒後換成正式 /c/<id>）。
