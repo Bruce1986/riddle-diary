@@ -801,9 +801,17 @@
         if (live) {
           // 使用者主動切到別的對話 → 先放棄進行中的回合。首訊轉址保護只看網址，分不出這和平台的
           // 自動轉址；不先放棄，舊對話的最後一則會被當成本回合回覆，排隊訊息還會送進那個對話。
-          if (busy && live.pathname !== location.pathname) {
-            resetState(); // urlWatchId 一併被清 → 立刻重啟監看，由它偵測換頁並重鋪
-            watchUrlChanges();
+          // 只在忙碌時才重置：平台沒真的換頁的話，閒置中的重置會停掉目前對話的載入輪詢，日記一直空白。
+          if (live.pathname !== location.pathname) {
+            if (busy) {
+              resetState(); // urlWatchId 一併被清 → 立刻重啟監看，由它偵測換頁並重鋪
+              watchUrlChanges();
+            }
+            // 記下眼前這些訊息節點，startIntro 才認得「網址已換、DOM 還沒換」。逐字寫上去的回合
+            // 不會進 lastRenderedNodes（只有 renderExisting 會記），不記就會把這段鋪進下一個對話。
+            lastRenderedNodes = new Set(
+              document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response)
+            );
           }
           live.click(); // SPA 軟導航
         } else {
@@ -1000,7 +1008,10 @@
       return false;
     }
     let attempts = 0;
+    const sendPath = location.pathname;
     const trySend = () => {
+      // 重試期間換了對話 → 放棄，別去按另一個對話的送出鍵（那裡可能有草稿）。
+      if (location.pathname !== sendPath) return;
       const btn = document.querySelector(SELECTORS.sendBtn);
       if (btn && !btn.disabled) {
         btn.click();

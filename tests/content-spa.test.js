@@ -224,6 +224,99 @@ describe("SPA 換頁", () => {
     h.cleanup();
   });
 
+  it("送出鍵還不能按時切到別的對話：不得去按那個對話的送出鍵", () => {
+    const sentAt = [];
+    const h = createHarness({
+      url: "https://claude.ai/",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        const send = page.addSendBtn();
+        send.disabled = true;
+        page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+          e.preventDefault();
+          h.nav("/chat/old");
+          send.disabled = false; // 目標對話的輸入框有草稿，送出鍵可以按
+          send.addEventListener("click", () => sentAt.push(win.location.pathname));
+        });
+      },
+    });
+    h.type("第一則訊息");
+    h.clock.tick(100); // 重試中（每 50ms 一次）
+    h.click(h.doc.getElementById("rd-bookmark"));
+    h.click(h.doc.querySelector(".rd-hist-item"));
+    h.clock.tick(5000);
+    assert.deepEqual(sentAt, []);
+    h.cleanup();
+  });
+
+  it("送出鍵還不能按時闔上日記：剛寫下的訊息仍會送出", () => {
+    let sent = 0;
+    let send;
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addUserMsg("問");
+        send = page.addSendBtn();
+        send.disabled = true;
+        send.addEventListener("click", () => sent++);
+      },
+    });
+    h.clock.tick(700);
+    h.type("訊息");
+    h.clock.tick(100);
+    h.click(h.doc.getElementById("rd-close"));
+    send.disabled = false;
+    h.clock.tick(1000);
+    assert.strictEqual(sent, 1);
+    h.cleanup();
+  });
+
+  for (const finished of [false, true]) {
+    it(`切對話時平台晚幾秒才換掉舊訊息（本回合${finished ? "已結束" : "進行中"}）：不得把舊對話鋪進新對話`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+            e.preventDefault();
+            h.nav("/chat/old");
+            win.setTimeout(() => {
+              page.clearMessages();
+              page.addUserMsg("舊對話的提問");
+              page.addResponse("舊對話的回覆");
+            }, 2000);
+          });
+        },
+      });
+      h.type("第一則訊息");
+      h.page.addUserMsg("第一則訊息");
+      h.nav("/chat/new");
+      h.clock.tick(1400);
+      h.page.addResponse("這一回合的回覆");
+      h.clock.tick(finished ? 30000 : 600);
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(20000);
+      assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"]);
+      h.cleanup();
+    });
+  }
+
+  it("訊息還在載入時點別的對話、但平台沒換頁：目前對話照常鋪上", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) =>
+        page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => e.preventDefault()),
+    });
+    h.click(h.doc.getElementById("rd-bookmark"));
+    h.click(h.doc.querySelector(".rd-hist-item"));
+    h.page.addUserMsg("問");
+    h.page.addResponse("答");
+    h.clock.tick(5000);
+    assert.deepEqual(h.feedTexts(), ["問", "答"]);
+    h.cleanup();
+  });
+
   // 2026-12-22 實機：gemini.google.com 一開頁就換網址、claude.ai 按「翻回」後，
   // 書封還沒翻開開場白就先寫進 feed，翻開書封又寫一次 → 開場白出現兩行。
   it("書封未翻開時換頁：翻開後開場白只出現一次", () => {

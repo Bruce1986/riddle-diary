@@ -78,13 +78,28 @@ const MUTATIONS = [
   },
   {
     name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
-    find: "if (busy && live.pathname !== location.pathname) {",
-    replace: "if (false) {",
+    find: "            if (busy) {\n              resetState();",
+    replace: "            if (false) {\n              resetState();",
   },
   {
     name: "點目前這個對話也放棄本回合（回覆與排隊訊息遺失）",
-    find: "if (busy && live.pathname !== location.pathname) {",
-    replace: "if (busy) {",
+    find: "if (live.pathname !== location.pathname) {",
+    replace: "if (true) {",
+  },
+  {
+    name: "閒置時點別的對話也重置（平台沒換頁時，目前對話永遠載不進來）",
+    find: "            if (busy) {\n              resetState();",
+    replace: "            if (true) {\n              resetState();",
+  },
+  {
+    name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
+    find: "            lastRenderedNodes = new Set(\n              document.querySelectorAll(",
+    replace: "            void new Set(\n              document.querySelectorAll(",
+  },
+  {
+    name: "送出重試期間換了對話仍照按（送出另一個對話的草稿）",
+    find: "      if (location.pathname !== sendPath) return;\n",
+    replace: "",
   },
   {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
