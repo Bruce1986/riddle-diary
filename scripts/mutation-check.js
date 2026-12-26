@@ -72,6 +72,21 @@ const MUTATIONS = [
     replace: "visibility:hidden;white-space:pre-wrap;",
   },
   {
+    name: "取文字用的容器不清掉殘留的舊節點（同 id 重複）",
+    find: "      const stale = document.getElementById(\"rd-text-holder\");\n      if (stale) stale.remove();\n",
+    replace: "",
+  },
+  {
+    name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
+    find: "if (busy && live.pathname !== location.pathname) {",
+    replace: "if (false) {",
+  },
+  {
+    name: "點目前這個對話也放棄本回合（回覆與排隊訊息遺失）",
+    find: "if (busy && live.pathname !== location.pathname) {",
+    replace: "if (busy) {",
+  },
+  {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
     find: "      // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n      if (!onOverlayPath()) {",
     replace: "      if (false) {",

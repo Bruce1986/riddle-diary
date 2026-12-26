@@ -799,6 +799,12 @@
           live = a.isConnected ? a : null;
         }
         if (live) {
+          // 使用者主動切到別的對話 → 先放棄進行中的回合。首訊轉址保護只看網址，分不出這和平台的
+          // 自動轉址；不先放棄，舊對話的最後一則會被當成本回合回覆，排隊訊息還會送進那個對話。
+          if (busy && live.pathname !== location.pathname) {
+            resetState(); // urlWatchId 一併被清 → 立刻重啟監看，由它偵測換頁並重鋪
+            watchUrlChanges();
+          }
           live.click(); // SPA 軟導航
         } else {
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
@@ -889,17 +895,17 @@
     const clone = node.cloneNode(true);
     clone.querySelectorAll(SELECTORS.noise).forEach((el) => el.remove());
     if (!rdTextHolder || !rdTextHolder.isConnected) {
-      rdTextHolder = document.getElementById("rd-text-holder");
-      if (!rdTextHolder) {
-        rdTextHolder = document.createElement("div");
-        rdTextHolder.id = "rd-text-holder";
-        rdTextHolder.setAttribute("aria-hidden", "true");
-        // 不可用 visibility:hidden：innerText 依規範會略過 visibility 非 visible 的文字，
-        // Chrome 159 實測整段回覆取出空字串（三站日記都顯示不出回覆）。改用移出畫面＋透明。
-        rdTextHolder.style.cssText =
-          "position:absolute;left:-99999px;top:0;width:640px;opacity:0;pointer-events:none;white-space:pre-wrap;";
-        document.documentElement.appendChild(rdTextHolder);
-      }
+      // 不沿用頁面上殘留的同 id 節點：它可能是舊版留下的 visibility:hidden 樣式（見下）。
+      const stale = document.getElementById("rd-text-holder");
+      if (stale) stale.remove();
+      rdTextHolder = document.createElement("div");
+      rdTextHolder.id = "rd-text-holder";
+      rdTextHolder.setAttribute("aria-hidden", "true");
+      // 不可用 visibility:hidden：innerText 依規範會略過 visibility 非 visible 的文字，
+      // Chrome 159 實測整段回覆取出空字串（三站日記都顯示不出回覆）。改用移出畫面＋透明。
+      rdTextHolder.style.cssText =
+        "position:absolute;left:-99999px;top:0;width:640px;opacity:0;pointer-events:none;white-space:pre-wrap;";
+      document.documentElement.appendChild(rdTextHolder);
     }
     rdTextHolder.replaceChildren(clone);
     let text = (clone.innerText || "").replace(/\u00A0/g, " ").trim();

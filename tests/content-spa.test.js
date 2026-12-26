@@ -54,6 +54,25 @@ describe("啟動與 URL 監看", () => {
   });
 });
 
+describe("擴充更新後的殘留節點", () => {
+  it("頁面上留有舊版 visibility:hidden 的 rd-text-holder：不得沿用，既有對話照樣鋪上", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        const stale = win.document.createElement("div");
+        stale.id = "rd-text-holder";
+        stale.style.cssText = "position:absolute;visibility:hidden;white-space:pre-wrap;";
+        win.document.documentElement.appendChild(stale);
+        page.addUserMsg("你好");
+        page.addResponse("哈囉，這是回覆");
+      },
+    });
+    h.clock.tick(400);
+    assert.deepEqual(h.feedTexts(), ["你好", "哈囉，這是回覆"]);
+    assert.equal(h.doc.querySelectorAll("#rd-text-holder").length, 1, "不得留下兩個同 id 的節點");
+    h.cleanup();
+  });
+});
+
 describe("SPA 換頁", () => {
   it("對話→對話（非 busy）：重置並鋪上新對話內容", () => {
     const h = createHarness({
@@ -145,6 +164,63 @@ describe("SPA 換頁", () => {
     h.page.addResponse("第一則回覆");
     h.clock.tick(300 * 12);
     assert.ok(feedIncludes(h, "第一則回覆"), "第一則回應應被渲染");
+    h.cleanup();
+  });
+
+  // 首訊轉址保護只看網址，分不出「平台自動轉址」與「使用者在日記的歷史面板點了別的對話」。
+  // 後者若被當成同一回合，回應 watcher 會把舊對話的最後一則當成本回合的回覆，
+  // 接著把排隊中的訊息送進那個不相干的對話。
+  for (const { from, name } of [
+    { from: "/", name: "新對話頁" },
+    { from: "/project/local-abc", name: "首訊後的暫時路徑" },
+  ]) {
+    it(`回合進行中從歷史面板切到別的對話（起點：${name}）：放棄本回合，排隊訊息不得送進該對話`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+            e.preventDefault();
+            h.nav("/chat/old"); // 平台的 SPA 軟導航
+            page.addUserMsg("舊對話的提問");
+            page.addResponse("舊對話的回覆");
+          });
+        },
+        patchPlatforms: (platforms) => {
+          platforms.claude.isPendingConversationPath = (p) => /^\/project\/local-/.test(p);
+        },
+      });
+      h.type("第一則訊息");
+      if (from !== "/") h.nav(from);
+      h.clock.tick(1400);
+      h.type("排隊的追問");
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(300 * 60);
+      assert.ok(!h.insertedTexts().some((x) => x.includes("排隊的追問")), "排隊訊息不得送進別的對話");
+      assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"], "應改鋪目標對話的內容");
+      h.cleanup();
+    });
+  }
+
+  it("回合進行中在歷史面板點目前這個對話：網址沒變，本回合與排隊訊息照常", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addHistoryLink("/chat/test-1", "目前的對話").addEventListener("click", (e) => e.preventDefault());
+      },
+    });
+    h.clock.tick(300 * 60); // 等開場流程結束
+    h.type("第一則訊息");
+    h.type("排隊的追問");
+    h.click(h.doc.getElementById("rd-bookmark"));
+    h.click(h.doc.querySelector(".rd-hist-item"));
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(300 * 40);
+    assert.ok(feedIncludes(h, "第一則回覆"), "本回合的回覆應照常寫出");
+    assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")), "排隊訊息應照常送出");
     h.cleanup();
   });
 
