@@ -32,6 +32,11 @@
     );
   }
 
+  // 目前路徑是否屬於某個對話：正式對話路徑，或首訊送出後的暫時路徑。
+  function isConversationPath(pathname) {
+    return PLATFORM.isExistingConversationPath(pathname) || isPendingConversationPath(pathname);
+  }
+
   // i18n helper（messages.js + i18n.js 注入後掛在 globalThis.RiddleDiary.i18n）
   const _i18n = (globalThis.RiddleDiary && globalThis.RiddleDiary.i18n) || null;
   function t(key) {
@@ -429,8 +434,7 @@
         const oldPath = new URL(oldUrl).pathname;
         wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
       } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-      const intoConvo =
-        PLATFORM.isExistingConversationPath(location.pathname) || isPendingConversationPath(location.pathname);
+      const intoConvo = isConversationPath(location.pathname);
       if (wasNonConvo && intoConvo && busy) {
         return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
       }
@@ -936,9 +940,7 @@
     let toSend = text;
     // 人設只在「新對話」的第一則前置（owner 2026-12-23 裁決 B）：既有對話裡已帶過人設，
     // 重新整理或換對話後再前置，只會在原平台的對話裡累積重複的人設段落。
-    const inExistingConvo =
-      PLATFORM.isExistingConversationPath(location.pathname) ||
-      isPendingConversationPath(location.pathname);
+    const inExistingConvo = isConversationPath(location.pathname);
     const withPersona = state.persona && !personaSent && !inExistingConvo;
     if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;

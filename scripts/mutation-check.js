@@ -38,13 +38,13 @@ const MUTATIONS = [
   },
   {
     name: "目的地是暫時路徑不算進入對話（ChatGPT 首訊跳到 /c/local-chatgpt%3A… 時被重置）",
-    find: "PLATFORM.isExistingConversationPath(location.pathname) || isPendingConversationPath(location.pathname);",
-    replace: "PLATFORM.isExistingConversationPath(location.pathname);",
+    find: "const intoConvo = isConversationPath(location.pathname);",
+    replace: "const intoConvo = PLATFORM.isExistingConversationPath(location.pathname);",
   },
   {
     name: "暫時路徑上送出仍前置人設",
-    find: "      PLATFORM.isExistingConversationPath(location.pathname) ||\n      isPendingConversationPath(location.pathname);",
-    replace: "      PLATFORM.isExistingConversationPath(location.pathname);",
+    find: "const inExistingConvo = isConversationPath(location.pathname);",
+    replace: "const inExistingConvo = PLATFORM.isExistingConversationPath(location.pathname);",
   },
   {
     name: "送出前就標記已帶人設（第一則寫入失敗後重送不帶人設）",
