@@ -28,7 +28,7 @@ const MUTATIONS = [
   },
   {
     name: "busy 首訊轉址保護失效（X1：第一則回應被重置）",
-    find: "if (wasNonConvo && intoConvo && busy && !leftForHistory()) {",
+    find: "if (wasNonConvo && intoConvo && busy && !pickedFromHistory) {",
     replace: "if (false) {",
   },
   {
@@ -78,18 +78,18 @@ const MUTATIONS = [
   },
   {
     name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
-    find: "&& busy && !leftForHistory()) {",
+    find: "&& busy && !pickedFromHistory) {",
     replace: "&& busy) {",
   },
   {
     name: "點目前這個對話也當成離開（回覆與排隊訊息卡住）",
-    find: "historyTarget = live.pathname === new URL(lastUrl).pathname ? null : live.pathname;",
+    find: "if (live.pathname !== location.pathname) historyTarget = live.pathname;",
     replace: "historyTarget = live.pathname;",
   },
   {
     name: "點了別的對話就當成離開，不看網址有沒有變（平台沒換頁時本回合卡住）",
-    find: "return historyTarget !== null && location.pathname === historyTarget;",
-    replace: "return historyTarget !== null;",
+    find: "const pickedFromHistory = location.pathname === historyTarget;",
+    replace: "const pickedFromHistory = historyTarget !== null;",
   },
   {
     name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
@@ -113,22 +113,57 @@ const MUTATIONS = [
   },
   {
     name: "送出重試期間切走仍照按（送出另一個對話的草稿）",
-    find: "      if (leftForHistory()) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）\n",
+    find: "      if (seq !== leftSeq) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）\n",
     replace: "",
   },
   {
     name: "回覆寫完後切走仍接著送排隊訊息",
-    find: "      if (leftForHistory()) { setTimeout(after, 300); return; }\n",
+    find: "      if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄\n",
     replace: "",
   },
   {
+    name: "剛切走時寫新訊息沒先檢查網址（跟著舊佇列被清掉）",
+    find: "    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉\n",
+    replace: "",
+  },
+  {
+    name: "按送出鍵前沒先檢查網址（監看還沒輪到時送出另一個對話的草稿）",
+    find: "      checkUrl();\n      if (seq !== leftSeq)",
+    replace: "      if (seq !== leftSeq)",
+  },
+  {
+    name: "回合收尾前沒先檢查網址（監看還沒輪到時把排隊訊息送進別的對話）",
+    find: "      checkUrl();\n      if (seq !== resetSeq)",
+    replace: "      if (seq !== resetSeq)",
+  },
+  {
+    name: "平台自己改網址也算切走（剛寫的第一則訊息漏送）",
+    find: "(pickedFromHistory || !wasNonConvo)) leftSeq++;",
+    replace: "true) leftSeq++;",
+  },
+  {
+    name: "從新對話頁點歷史面板切走不算切走（送出另一個對話的草稿）",
+    find: "(pickedFromHistory || !wasNonConvo)) leftSeq++;",
+    replace: "!wasNonConvo) leftSeq++;",
+  },
+  {
+    name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
+    find: "if (known.path === oldPath) known.path = location.pathname;",
+    replace: "",
+  },
+  {
+    name: "畫面重鋪蓋掉浮現中的回覆後不收尾（之後的訊息全部卡住）",
+    find: "        if (done) done();\n        return;\n      }",
+    replace: "        return;\n      }",
+  },
+  {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
-    find: "      // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n      if (!onOverlayPath()) {",
+    find: "    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n    if (!onOverlayPath()) {",
     replace: "      if (false) {",
   },
   {
     name: "回到對話頁不自動重現",
-    find: "        overlay.classList.remove(\"rd-hidden\");\n        updateReopenVisibility();\n      }",
+    find: "      overlay.classList.remove(\"rd-hidden\");\n      updateReopenVisibility();\n    }",
     replace: "        updateReopenVisibility();\n      }",
   },
   {

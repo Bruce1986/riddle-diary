@@ -127,8 +127,12 @@
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
   // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
   let lastRenderedNodes = new Map();
-  // 使用者在歷史面板點的對話路徑。網址真的變成它，才算離開目前的對話（見 leftForHistory）。
+  // 使用者最近一次在歷史面板點的別的對話。網址真的變成它，才算離開目前的對話（見 checkUrl）。
+  // 用完不必清：它是既有對話，之後不可能又是首訊轉址的目的地。
   let historyTarget = null;
+  // 兩個只增不減的序號，讓非同步的後續步驟認得「自己那一回合已經不算數」：
+  let resetSeq = 0; // 每次 resetState（換頁、闔上、停用）→ 不再收尾、不送排隊的訊息
+  let leftSeq = 0; // 只在切到別的對話時 → 不再按送出鍵（闔上日記時剛寫的訊息仍要送出）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -371,19 +375,11 @@
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
     // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。闔上再翻回、
     // 去 /settings 再回來都是同一個路徑，不會被當成舊節點，所以也不必清。
-    historyTarget = null;
+    resetSeq++;
     busy = false;
     queued.length = 0;
     const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
-  }
-
-  // 使用者從歷史面板切走了、但網址監看（每 700ms 一次）還沒處理到。這段空檔裡不能按送出鍵，
-  // 也不能接著送排隊的訊息，否則會送進那個對話。（回應監看不必擋：內容一變就要重新等它穩定，
-  // 至少 900ms，輪不到收尾。）以實際網址判斷，而不是點擊當下就放棄回合：平台可能沒換頁，
-  // 也可能只是自己改網址（首訊轉址）。
-  function leftForHistory() {
-    return historyTarget !== null && location.pathname === historyTarget;
   }
 
   // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
@@ -412,71 +408,83 @@
   function watchUrlChanges() {
     // 清除舊的輪詢再重新啟動，避免多重呼叫造成並行輪詢
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
-    urlWatchId = setInterval(() => {
-      if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
-      if (location.href === lastUrl) return;
-      const oldUrl = lastUrl;
-      lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
-      // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
-      // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
-      if (!overlay) {
-        if (state.enabled && onOverlayPath()) {
-          buildOverlay();
-        } else if (!state.enabled && onOverlayPath()) {
-          ensureReopenButton();
-          updateReopenVisibility();
-        }
-        return;
-      }
-      // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面
-      if (!onOverlayPath()) {
-        if (!overlay.classList.contains("rd-hidden")) {
-          overlay.classList.add("rd-hidden");
-          resetState(); // 清背景計時器（urlWatchId 一併被清）→ 立刻重啟監看
-          watchUrlChanges();
-        }
-        updateReopenVisibility();
-        return;
-      }
-      if (overlay.classList.contains("rd-hidden")) {
-        // 使用者主動闔上（enabled=false）→ 保持隱藏，重載交由「翻回」按鈕處理
-        if (!state.enabled) {
-          updateReopenVisibility(); // 闔上狀態下換頁：翻回按鈕跟著路由顯示/隱藏
-          return;
-        }
-        // 先前離開對話頁被自動隱藏（仍 enabled）→ 回到對話頁重新顯示；
-        // 不 return：往下走統一重置＋startIntro 重新鋪內容
-        overlay.classList.remove("rd-hidden");
+    urlWatchId = setInterval(checkUrl, 700);
+  }
+
+  // 除了每 700ms 輪詢一次，寫新訊息、按送出鍵、回合收尾之前也要先呼叫：
+  // 不然使用者剛切走、輪詢還沒輪到的空檔裡，會把訊息送進別的對話，或把剛寫的訊息弄丟。
+  function checkUrl() {
+    if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
+    if (location.href === lastUrl) return;
+    const oldUrl = lastUrl;
+    lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
+    // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
+    // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
+    if (!overlay) {
+      if (state.enabled && onOverlayPath()) {
+        buildOverlay();
+      } else if (!state.enabled && onOverlayPath()) {
+        ensureReopenButton();
         updateReopenVisibility();
       }
-      // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
-      // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
-      // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
-      // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
-      // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
-      // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
-      let wasNonConvo = true;
-      try {
-        const oldPath = new URL(oldUrl).pathname;
-        wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
-      } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-      const intoConvo = isConversationPath(location.pathname);
-      // 使用者自己從歷史面板點過去的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
-      if (wasNonConvo && intoConvo && busy && !leftForHistory()) {
-        return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
+      return;
+    }
+    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面
+    if (!onOverlayPath()) {
+      if (!overlay.classList.contains("rd-hidden")) {
+        overlay.classList.add("rd-hidden");
+        resetState(); // 清背景計時器（urlWatchId 一併被清）→ 立刻重啟監看
+        watchUrlChanges();
       }
-      // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
-      // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
-      clearInterval(urlWatchId);
-      urlWatchId = null;
-      resetState();
-      personaSent = false; // 新對話要重新前置人設
-      overlay.classList.remove("rd-hist-open");
-      const feed = overlay.querySelector("#rd-feed");
-      if (feed) feed.innerHTML = "";
-      reloadTimer = setTimeout(startIntro, 500); // 給 AI 平台換上新對話內容的時間
-      watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測
-    }, 700);
+      updateReopenVisibility();
+      return;
+    }
+    if (overlay.classList.contains("rd-hidden")) {
+      // 使用者主動闔上（enabled=false）→ 保持隱藏，重載交由「翻回」按鈕處理
+      if (!state.enabled) {
+        updateReopenVisibility(); // 闔上狀態下換頁：翻回按鈕跟著路由顯示/隱藏
+        return;
+      }
+      // 先前離開對話頁被自動隱藏（仍 enabled）→ 回到對話頁重新顯示；
+      // 不 return：往下走統一重置＋startIntro 重新鋪內容
+      overlay.classList.remove("rd-hidden");
+      updateReopenVisibility();
+    }
+    // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
+    // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
+    // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
+    // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
+    // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
+    // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
+    let wasNonConvo = true;
+    let oldPath = null;
+    try {
+      oldPath = new URL(oldUrl).pathname;
+      wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
+    } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
+    const intoConvo = isConversationPath(location.pathname);
+    // 使用者自己從歷史面板點過去的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
+    const pickedFromHistory = location.pathname === historyTarget;
+    if (wasNonConvo && intoConvo && busy && !pickedFromHistory) {
+      // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的
+      lastRenderedNodes.forEach((known) => {
+        if (known.path === oldPath) known.path = location.pathname;
+      });
+      return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
+    }
+    // 平台自己在成為對話之前改網址（例如 / → /new）不算切走，剛寫的訊息仍要送出
+    if (location.pathname !== oldPath && (pickedFromHistory || !wasNonConvo)) leftSeq++;
+    // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
+    // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
+    clearInterval(urlWatchId);
+    urlWatchId = null;
+    resetState();
+    personaSent = false; // 新對話要重新前置人設
+    overlay.classList.remove("rd-hist-open");
+    const feed = overlay.querySelector("#rd-feed");
+    if (feed) feed.innerHTML = "";
+    reloadTimer = setTimeout(startIntro, 500); // 給 AI 平台換上新對話內容的時間
+    watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測
   }
 
   // 讓非 <button> 的可點元素也能用鍵盤（Enter / Space）操作
@@ -568,7 +576,7 @@
     });
 
     overlay.querySelector("#rd-close").addEventListener("click", () => {
-      state.enabled = false; // 同步更新，讓 resetState 能據此清掉 lastRenderedNodes（storage 事件是非同步的）
+      state.enabled = false; // 同步更新（storage 事件是非同步的）：闔上期間網址監看靠它判斷要保持隱藏
       overlay.classList.add("rd-hidden"); // 直接隱藏，不依賴 storage 事件
       resetState(); // 清掉背景計時器，避免隱藏後還在空轉
       watchUrlChanges(); // resetState 清了 urlWatchId：闔上期間仍要監看路由，翻回按鈕才會跟著顯示/隱藏
@@ -826,9 +834,9 @@
           live = a.isConnected ? a : null;
         }
         if (live) {
-          // 只記目標、不在這裡重置：平台不一定真的換頁。網址變成目標之後，由網址監看放棄
-          // 進行中的回合並重鋪；目標就是監看眼中的目前對話（點了別的又馬上切回來）則不算離開。
-          historyTarget = live.pathname === new URL(lastUrl).pathname ? null : live.pathname;
+          // 只記目標、不在這裡重置：平台不一定真的換頁。網址變成目標之後，由 checkUrl 放棄
+          // 進行中的回合並重鋪；點的就是目前這個對話則不算離開。
+          if (live.pathname !== location.pathname) historyTarget = live.pathname;
           // 逐字寫上去的回合沒有經過 renderExisting，這裡補記，才不會被鋪進下一個對話。
           rememberNodes(
             document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response),
@@ -874,7 +882,10 @@
     const batch = Math.max(1, Math.ceil(spans.length / 120));
     let i = 0;
     (function reveal() {
-      if (!line.isConnected) return; // 節點已被移除（如換頁清空 feed）→ 停止，避免孤兒計時器
+      if (!line.isConnected) { // 畫面被重鋪、這一行已不在 → 停止動畫；回合是否還算數由 done 自己判斷
+        if (done) done();
+        return;
+      }
       if (i < spans.length) {
         for (let n = 0; n < batch && i < spans.length; n++, i++) {
           spans[i].style.opacity = 1;
@@ -960,6 +971,7 @@
     pen.value = "";
     pen.style.height = "auto";
     if (!text) return;
+    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
     if (busy) {
       queued.push(text);
       return;
@@ -1029,8 +1041,10 @@
       return false;
     }
     let attempts = 0;
+    const seq = leftSeq;
     const trySend = () => {
-      if (leftForHistory()) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）
+      checkUrl();
+      if (seq !== leftSeq) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）
       const btn = document.querySelector(SELECTORS.sendBtn);
       if (btn && !btn.disabled) {
         btn.click();
@@ -1109,9 +1123,10 @@
     clearInterval(timer);
     if (timer === activeResponseTimer) activeResponseTimer = null;
     if (waiting) waiting.remove();
+    const seq = resetSeq;
     const after = () => {
-      if (!line.isConnected) return; // 等待期間換頁、畫面已重鋪 → 本回合已被放棄
-      if (leftForHistory()) { setTimeout(after, 300); return; }
+      checkUrl();
+      if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
       busy = false;
       if (queued.length) return startTurn(queued.shift());
       const pen = overlay && overlay.querySelector("#rd-pen");
@@ -1122,6 +1137,6 @@
         pen.focus();
       }
     };
-    const line = ink(text || t("no_echo"), "rd-diary", after);
+    ink(text || t("no_echo"), "rd-diary", after);
   }
 })();

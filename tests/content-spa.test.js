@@ -204,50 +204,103 @@ describe("SPA 換頁", () => {
     });
   }
 
-  it("回合進行中在歷史面板點目前這個對話：網址沒變，本回合與排隊訊息照常", () => {
-    const h = createHarness({
-      beforeLoad: (win, page) => {
-        page.addEditor();
-        page.addSendBtn();
-        page.addHistoryLink("/chat/test-1", "目前的對話").addEventListener("click", (e) => e.preventDefault());
-      },
+  // 起點 / 的那條：平台剛把網址轉成正式對話、監看還沒輪到，就點了同一個對話。
+  for (const from of ["/chat/test-1", "/"]) {
+    it(`回合進行中在歷史面板點目前這個對話（起點：${from}）：本回合與排隊訊息照常`, () => {
+      const h = createHarness({
+        url: `https://claude.ai${from}`,
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/test-1", "目前的對話").addEventListener("click", (e) => e.preventDefault());
+        },
+      });
+      h.clock.tick(300 * 60); // 等開場流程結束
+      h.type("第一則訊息");
+      h.type("排隊的追問");
+      if (from === "/") h.nav("/chat/test-1");
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.page.addResponse("第一則回覆");
+      h.clock.tick(300 * 40);
+      assert.ok(feedIncludes(h, "第一則回覆"), "本回合的回覆應照常寫出");
+      assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")), "排隊訊息應照常送出");
+      h.cleanup();
     });
-    h.clock.tick(300 * 60); // 等開場流程結束
-    h.type("第一則訊息");
-    h.type("排隊的追問");
-    h.click(h.doc.getElementById("rd-bookmark"));
-    h.click(h.doc.querySelector(".rd-hist-item"));
-    h.page.addResponse("第一則回覆");
-    h.clock.tick(300 * 40);
-    assert.ok(feedIncludes(h, "第一則回覆"), "本回合的回覆應照常寫出");
-    assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")), "排隊訊息應照常送出");
-    h.cleanup();
+  }
+
+  // 網址監看每 700ms 才看一次、送出每 50ms 重試一次：切走後不論哪個先輪到，都不得按下去。
+  it("送出鍵還不能按時切到別的對話：不得去按那個對話的送出鍵", () => {
+    for (let phase = 0; phase < 700; phase += 50) {
+      for (const wait of [100, 300]) {
+        const sentAt = [];
+        const h = createHarness({
+          url: "https://claude.ai/",
+          beforeLoad: (win, page) => {
+            page.addEditor();
+            const send = page.addSendBtn();
+            send.disabled = true;
+            page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+              e.preventDefault();
+              h.nav("/chat/old");
+              send.disabled = false; // 目標對話的輸入框有草稿，送出鍵可以按
+              send.addEventListener("click", () => sentAt.push(win.location.pathname));
+            });
+          },
+        });
+        h.clock.tick(2100 + phase);
+        h.type("第一則訊息");
+        h.clock.tick(wait);
+        h.click(h.doc.getElementById("rd-bookmark"));
+        h.click(h.doc.querySelector(".rd-hist-item"));
+        h.clock.tick(5000);
+        assert.deepEqual(sentAt, [], `監看相位 ${phase}ms、寫下 ${wait}ms 後切走`);
+        h.cleanup();
+      }
+    }
   });
 
-  it("送出鍵還不能按時切到別的對話：不得去按那個對話的送出鍵", () => {
-    const sentAt = [];
-    const h = createHarness({
-      url: "https://claude.ai/",
-      beforeLoad: (win, page) => {
-        page.addEditor();
-        const send = page.addSendBtn();
-        send.disabled = true;
-        page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
-          e.preventDefault();
-          h.nav("/chat/old");
-          send.disabled = false; // 目標對話的輸入框有草稿，送出鍵可以按
-          send.addEventListener("click", () => sentAt.push(win.location.pathname));
+  // 起點忙碌與否都要送得出去：忙碌時若沿用舊回合的佇列，換頁一處理就被清掉。
+  for (const busyBefore of [false, true]) {
+    for (const wait of [100, 300, 500, 3000]) {
+      it(`切到別的對話 ${wait}ms 後寫的訊息（切走前${busyBefore ? "忙碌" : "閒置"}）：送進該對話，回覆照常出現`, () => {
+        const sentAt = [];
+        const h = createHarness({
+          url: "https://claude.ai/chat/a",
+          beforeLoad: (win, page) => {
+            page.addEditor();
+            page.addUserMsg("a 問");
+            page.addResponse("a 答");
+            page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+              e.preventDefault();
+              h.nav("/chat/old");
+              page.clearMessages();
+              page.addUserMsg("舊問");
+              page.addResponse("舊答");
+              page.addSendBtn().addEventListener("click", () => {
+                sentAt.push(win.location.pathname);
+                page.addUserMsg("新訊息");
+                win.setTimeout(() => page.addResponse("新回覆"), 3000);
+              });
+            });
+          },
         });
-      },
-    });
-    h.type("第一則訊息");
-    h.clock.tick(100); // 重試中（每 50ms 一次）
-    h.click(h.doc.getElementById("rd-bookmark"));
-    h.click(h.doc.querySelector(".rd-hist-item"));
-    h.clock.tick(5000);
-    assert.deepEqual(sentAt, []);
-    h.cleanup();
-  });
+        h.clock.tick(2110);
+        if (busyBefore) {
+          h.type("切走前寫的");
+          h.clock.tick(1000);
+        }
+        h.click(h.doc.getElementById("rd-bookmark"));
+        h.click(h.doc.querySelector(".rd-hist-item"));
+        h.clock.tick(wait);
+        h.type("新訊息");
+        h.clock.tick(20000);
+        assert.deepEqual(sentAt, ["/chat/old"]);
+        assert.deepEqual(h.feedTexts(), ["舊問", "舊答", "新訊息", "新回覆"]);
+        h.cleanup();
+      });
+    }
+  }
 
   it("送出鍵還不能按時闔上日記：剛寫下的訊息仍會送出", () => {
     let sent = 0;
@@ -374,24 +427,55 @@ describe("SPA 換頁", () => {
     });
   }
 
-  it("回合中點別的對話、但平台沒換頁：回覆與排隊訊息照常", () => {
-    const h = createHarness({
-      beforeLoad: (win, page) => {
-        page.addEditor();
-        page.addSendBtn();
-        page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => e.preventDefault());
-      },
+  for (const redirect of [false, true]) {
+    it(`回合中點別的對話、但平台沒換頁${redirect ? "，接著首訊才轉址" : ""}：回覆與排隊訊息照常`, () => {
+      const h = createHarness({
+        url: redirect ? "https://claude.ai/" : "https://claude.ai/chat/test-1",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => e.preventDefault());
+        },
+      });
+      h.clock.tick(300 * 60); // 等開場流程結束
+      h.type("第一則訊息");
+      h.type("排隊的追問");
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      if (redirect) h.nav("/chat/new");
+      h.page.addResponse("第一則回覆");
+      h.clock.tick(300 * 40);
+      assert.ok(feedIncludes(h, "第一則回覆"));
+      assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")));
+      h.cleanup();
     });
-    h.clock.tick(300 * 60); // 等開場流程結束
-    h.type("第一則訊息");
-    h.type("排隊的追問");
-    h.click(h.doc.getElementById("rd-bookmark"));
-    h.click(h.doc.querySelector(".rd-hist-item"));
-    h.page.addResponse("第一則回覆");
-    h.clock.tick(300 * 40);
-    assert.ok(feedIncludes(h, "第一則回覆"));
-    assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")));
-    h.cleanup();
+  }
+
+  it("回覆還在浮現時切走、在新對話連寫兩句：舊回合的收尾不得讓第二句提早送出", () => {
+    for (let wait = 0; wait <= 800; wait += 100) {
+      const h = createHarness({
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+            e.preventDefault();
+            h.nav("/chat/old");
+          });
+        },
+      });
+      h.clock.tick(300 * 60);
+      h.type("切走前寫的");
+      h.page.addResponse("完");
+      for (let i = 0; i < 400 && !feedIncludes(h, "完"); i++) h.clock.tick(50);
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(wait);
+      h.type("第一句");
+      h.type("第二句");
+      h.clock.tick(5000); // 第一句還沒有回覆
+      assert.deepEqual(h.insertedTexts().slice(-1), ["第一句"], `切走 ${wait}ms 後寫下`);
+      h.cleanup();
+    }
   });
 
   // 回覆寫完、正要接著送排隊訊息時切走：網址監看每 700ms 才看一次，逐一試過切走的時間點。
@@ -422,6 +506,45 @@ describe("SPA 換頁", () => {
       h.cleanup();
     }
   });
+
+  for (const how of ["闔上再翻回", "去 /settings 再回來", "停用再啟用"]) {
+    it(`首訊途中點別的對話但平台沒換頁，成為正式對話後${how}：立刻鋪回，不必等到過期`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => e.preventDefault());
+        },
+      });
+      h.clock.tick(3000);
+      h.type("嗨");
+      h.page.addUserMsg("嗨");
+      h.clock.tick(800);
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(800);
+      h.nav("/chat/real");
+      h.page.addResponse("回覆");
+      h.clock.tick(30000);
+      if (how === "闔上再翻回") {
+        h.click(h.doc.getElementById("rd-close"));
+        h.clock.tick(1000);
+        h.click(h.reopenBtn());
+      } else if (how === "去 /settings 再回來") {
+        h.nav("/settings");
+        h.clock.tick(1500);
+        h.nav("/chat/real");
+      } else {
+        h.chrome.fire({ rd_enabled: { newValue: false } });
+        h.clock.tick(1000);
+        h.chrome.fire({ rd_enabled: { newValue: true } });
+      }
+      h.clock.tick(2500);
+      assert.deepEqual(h.feedTexts(), ["嗨", "回覆"]);
+      h.cleanup();
+    });
+  }
 
   for (const { from, to } of [{ from: "/", to: "/new" }, { from: "/new", to: "/chat/draft-1" }]) {
     it(`送出鍵還不能按時平台自己改網址（${from} → ${to}）：訊息仍要送出`, () => {
@@ -702,6 +825,34 @@ describe("送出與回應", () => {
     assert.ok(feedIncludes(h, "部分之後補完的完整內容"), "串流結束後應重渲染為最終內容");
     h.cleanup();
   });
+
+  // 追蹤串流的重鋪會清空畫面，正在逐字浮現的那一行跟著不見，但回合並沒有被放棄。
+  for (const length of [1, 5, 15]) {
+    it(`載入時還在串流、期間又寫了一句（回覆 ${length} 字）：重鋪之後仍寫得出下一句`, () => {
+      for (let wait = 0; wait < 1200; wait += 200) {
+        let reply;
+        const h = createHarness({
+          beforeLoad: (win, page) => {
+            page.addEditor();
+            page.addSendBtn();
+            page.addUserMsg("問");
+            reply = page.addResponse("。").inner;
+            page.addStopBtn();
+          },
+        });
+        h.clock.tick(1000 + wait);
+        h.type("追問");
+        h.clock.tick(3000);
+        reply.textContent = "字".repeat(length);
+        h.page.removeStopBtn();
+        h.clock.tick(120000);
+        h.type("第三句");
+        h.clock.tick(200);
+        assert.ok(h.insertedTexts().includes("第三句"), `載入 ${1000 + wait}ms 後寫下`);
+        h.cleanup();
+      }
+    });
+  }
 
   it("正常回合：回應渲染完成後 busy 釋放、焦點回到日記輸入框", () => {
     const h = createHarness({
