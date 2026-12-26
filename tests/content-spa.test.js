@@ -255,6 +255,7 @@ describe("SPA 換頁", () => {
         h.click(h.doc.querySelector(".rd-hist-item"));
         h.clock.tick(5000);
         assert.deepEqual(sentAt, [], `監看相位 ${phase}ms、寫下 ${wait}ms 後切走`);
+        assert.strictEqual(h.pen().value, "第一則訊息", "沒送出去的字還給使用者");
         h.cleanup();
       }
     }
@@ -282,9 +283,97 @@ describe("SPA 換頁", () => {
       send.disabled = false;
       h.clock.tick(5000);
       assert.deepEqual(sentAt, []);
+      assert.strictEqual(h.pen().value, "第一則訊息", "沒送出去的字還給使用者");
       h.cleanup();
     });
   }
+
+  it("送出鍵還不能按時闔上日記、接著換到別的對話：不得按那個對話的送出鍵，文字放回輸入框", () => {
+    let send;
+    let sent = 0;
+    const h = createHarness({
+      url: "https://claude.ai/chat/a",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addUserMsg("a 問");
+        send = page.addSendBtn();
+        send.disabled = true;
+        send.addEventListener("click", () => sent++);
+      },
+    });
+    h.clock.tick(2110);
+    h.type("第一則訊息");
+    h.type("第二則");
+    h.clock.tick(100);
+    h.click(h.doc.getElementById("rd-close"));
+    h.clock.tick(50);
+    h.nav("/chat/b");
+    send.disabled = false;
+    h.clock.tick(5000);
+    assert.strictEqual(sent, 0);
+    assert.deepEqual(h.pen().value.split("\n").sort(), ["第一則訊息", "第二則"].sort());
+    h.cleanup();
+  });
+
+  it("按下送出鍵之後才切走：已經送出的字不得又放回輸入框", () => {
+    for (let wait = 100; wait <= 1500; wait += 100) {
+      const h = createHarness({
+        url: "https://claude.ai/chat/a",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addUserMsg("a 問");
+          page.addSendBtn();
+        },
+      });
+      h.clock.tick(2110);
+      h.type("第一則訊息");
+      h.clock.tick(wait);
+      h.nav("/chat/b");
+      h.clock.tick(5000);
+      assert.strictEqual(h.pen().value, "", `${wait}ms`);
+      h.cleanup();
+    }
+  });
+
+  // 找不到可按的送出鍵時改送 Enter。平台收下就會清空輸入框；沒收下，字還在平台的輸入框裡。
+  for (const accepted of [false, true]) {
+    it(`改用 Enter 送出、平台${accepted ? "收下了" : "沒收下"}就切走：文字${accepted ? "不得又" : ""}放回輸入框`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/chat/a",
+        beforeLoad: (win, page) => {
+          const ed = page.addEditor();
+          page.addUserMsg("a 問");
+          ed.addEventListener("keydown", () => accepted && (ed.textContent = ""));
+        },
+      });
+      h.doc.execCommand = (_c, _u, value) => { h.doc.querySelector('[contenteditable="true"]').textContent = value; return true; };
+      h.clock.tick(2110);
+      h.type("第一則訊息");
+      h.clock.tick(2000);
+      h.nav("/chat/b");
+      h.clock.tick(5000);
+      assert.strictEqual(h.pen().value, accepted ? "" : "第一則訊息");
+      h.cleanup();
+    });
+  }
+
+  it("剛要送出、平台就換掉輸入框：等不到回覆時兩句都放回輸入框，再送仍帶人設", () => {
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win, page) => page.addEditor(),
+    });
+    h.clock.tick(2110);
+    h.type("第一則訊息");
+    h.type("第二則");
+    h.page.host.innerHTML = "";
+    h.page.addEditor();
+    h.clock.tick(45000);
+    assert.strictEqual(h.pen().value, "第一則訊息\n第二則");
+    assert.strictEqual(h.insertedTexts().length, 1, "前一則沒送出去，後面的不得先送");
+    h.type(h.pen().value);
+    assert.ok(h.insertedTexts()[1].startsWith(claudePlatform.personaLocales.zh_TW));
+    h.cleanup();
+  });
 
   it("在既有對話忙碌中不經面板換到別的對話：排隊訊息不得送過去，改鋪那個對話", () => {
     const h = createHarness({
@@ -840,6 +929,60 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
+  // 網址監看每 700ms 才記一次節點：剛出現的訊息還沒記到就切走，也不得當成新對話頁自己的。
+  it("第一則剛送出、轉址後馬上開新對話：等換好才送，不得送進上一個對話", () => {
+    for (let wait = 50; wait <= 1500; wait += 50) {
+      const { h, go, clicks } = slowSwapPlatform({ url: "https://claude.ai/new", first: "new", swapAfter: 2000, replyAfter: 300 });
+      h.clock.tick(2110);
+      h.type("第一則訊息");
+      h.clock.tick(100);
+      h.nav("/chat/a");
+      h.clock.tick(wait);
+      clicks.length = 0;
+      go("/new", "new");
+      h.type("新訊息");
+      h.clock.tick(1900);
+      assert.deepEqual(clicks, [], `轉址後 ${wait}ms`);
+      h.clock.tick(100000); // 網址監看還沒輪到就又換頁時，要等前一回合逾時（約 66 秒）
+      assert.deepEqual(clicks, ["new"], `轉址後 ${wait}ms`);
+      h.cleanup();
+    }
+  });
+
+  it("第一則轉址後不久換到別的對話、2 秒後才換上：不得把第一則那個對話鋪進去", () => {
+    for (let wait = 700; wait <= 1500; wait += 50) {
+      const { h, go } = slowSwapPlatform({ url: "https://claude.ai/new", first: "new", swapAfter: 2000, replyAfter: 300 });
+      h.clock.tick(2110);
+      h.type("第一則訊息");
+      h.clock.tick(100);
+      h.nav("/chat/a");
+      h.clock.tick(wait);
+      go("/chat/b", "b");
+      h.clock.tick(1900);
+      assert.deepEqual(h.feedTexts(), [], `轉址後 ${wait}ms`);
+      h.clock.tick(5000);
+      assert.deepEqual(h.feedTexts(), ["b 問", "b 答"], `轉址後 ${wait}ms`);
+      h.cleanup();
+    }
+  });
+
+  it("回覆剛出現就按平台的按鈕開新對話：等換好才送，不得送進上一個對話", () => {
+    for (let wait = 50; wait <= 700; wait += 50) {
+      const { h, go, clicks } = slowSwapPlatform({ swapAfter: 2000 });
+      h.clock.tick(2110);
+      h.page.clearMessages();
+      h.page.addUserMsg("剛重畫的 a 問");
+      h.clock.tick(wait);
+      go("/new", "new");
+      h.type("新訊息");
+      h.clock.tick(1900);
+      assert.deepEqual(clicks, [], `重畫後 ${wait}ms`);
+      h.clock.tick(20000);
+      assert.deepEqual(clicks, ["new"], `重畫後 ${wait}ms`);
+      h.cleanup();
+    }
+  });
+
   it("還沒送出、平台又自己改一次新對話頁的網址（/ → /new）：訊息仍要送出", () => {
     const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
     h.clock.tick(2110);
@@ -942,7 +1085,7 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
-  it("載入中寫了兩句、目的地沒有輸入框：第一句送出失敗，第二句放回輸入框", () => {
+  it("載入中寫了兩句、目的地沒有輸入框：送不出去，兩句都放回輸入框", () => {
     const { h, go } = slowSwapPlatform({ swapAfter: 1000 });
     h.clock.tick(2110);
     go("/chat/b", "b");
@@ -953,49 +1096,102 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.page.host.querySelectorAll('[contenteditable="true"]').forEach((e) => e.remove());
     h.clock.tick(20000);
     assert.deepEqual(h.insertedTexts(), []);
-    assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "第一句", zh.no_editor]);
-    assert.strictEqual(h.pen().value, "第二句");
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答", zh.no_editor]);
+    assert.strictEqual(h.pen().value, "第一句\n第二句");
     h.cleanup();
   });
 
-  it("擴充更新後沒重整的分頁，闔上再翻回後寫的訊息：照樣送出，不得無聲消失", () => {
-    const { h } = slowSwapPlatform({ swapAfter: 0 });
-    h.clock.tick(2110);
-    h.win.chrome.runtime.id = undefined;
-    h.click(h.doc.getElementById("rd-close"));
-    h.clock.tick(1000);
-    h.click(h.reopenBtn());
-    h.clock.tick(1000);
-    h.type("今天的事");
-    h.clock.tick(5000);
-    assert.deepEqual(h.insertedTexts(), ["今天的事"]);
-    assert.ok(h.feedTexts().includes("今天的事"));
-    h.cleanup();
-  });
-
-  for (const reopen of [false, true]) {
-    it(`擴充更新後沒重整的分頁${reopen ? "，闔上再翻回後" : ""}連寫兩句：第一句送出並提示重新整理，第二句留在輸入框`, () => {
-      const { h } = slowSwapPlatform({ swapAfter: 0 });
+  // 擴充更新後，舊分頁的腳本認不出換頁、也收不到回覆：照送的話，可能送進別的對話。
+  for (const how of ["", "，闔上再翻回後", "，換到別的對話後"]) {
+    it(`擴充更新後沒重整的分頁${how}寫兩句：都不送，提示重新整理，文字留在輸入框`, () => {
+      const { h, go } = slowSwapPlatform({ swapAfter: 0 });
       h.clock.tick(2110);
       h.win.chrome.runtime.id = undefined;
-      if (reopen) {
+      if (how.includes("闔上")) {
         h.click(h.doc.getElementById("rd-close"));
         h.clock.tick(1000);
         h.click(h.reopenBtn());
       }
+      if (how.includes("換到")) go("/chat/b", "b");
       h.clock.tick(1000);
       h.type("第一句");
-      h.type("第二句");
+      assert.strictEqual(h.pen().value, "第一句");
+      h.type("第一句\n第二句");
       h.clock.tick(20000);
-      assert.deepEqual(h.insertedTexts(), ["第一句"]);
-      assert.deepEqual(h.feedTexts().slice(-2), ["第一句", zh.stale_tab]);
-      assert.strictEqual(h.pen().value, "第二句");
+      assert.deepEqual(h.insertedTexts(), []);
+      assert.strictEqual(h.feedTexts().at(-1), zh.stale_tab);
+      assert.strictEqual(h.pen().value, "第一句\n第二句");
       assert.strictEqual(h.pen().placeholder, zh.pen_placeholder);
-      h.type("第三句");
-      assert.deepEqual(h.insertedTexts(), ["第一句", "第三句"]);
       h.cleanup();
     });
   }
+
+  it("等回覆時又寫了一句、擴充這時更新：只提示一次重新整理，文字放回輸入框", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.type("第一句");
+    h.clock.tick(1000);
+    h.type("第二句");
+    h.win.chrome.runtime.id = undefined;
+    h.clock.tick(20000);
+    assert.deepEqual(h.insertedTexts(), ["第一句"]);
+    assert.deepEqual(h.feedTexts().slice(-2), ["第一句", zh.stale_tab]);
+    assert.strictEqual(h.pen().value, "第二句");
+    h.cleanup();
+  });
+
+  it("剛寫進平台輸入框、還沒按送出鍵擴充就更新：不得按送出鍵，文字放回輸入框", () => {
+    const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.type("第一句");
+    h.win.chrome.runtime.id = undefined;
+    go("/chat/b", "b");
+    h.clock.tick(20000);
+    assert.deepEqual(clicks, []);
+    assert.strictEqual(h.pen().value, "第一句");
+    h.cleanup();
+  });
+
+  // 平台還在生成時按不到送出鍵。第一則的回覆出現，不代表第二則已經送出去。
+  it("新對話頁第一則還在生成時，闔上再翻回寫下一句：文字不得消失", () => {
+    for (let wait = 100; wait <= 2500; wait += 200) {
+      const h = createHarness({ url: "https://claude.ai/new", beforeLoad: (win, page) => page.addEditor() });
+      const editor = h.doc.querySelector('[contenteditable="true"]');
+      const send = h.page.addSendBtn();
+      const sent = [];
+      send.addEventListener("click", () => {
+        sent.push(editor.textContent);
+        editor.textContent = "";
+        if (sent.length > 1) return;
+        send.disabled = true;
+        h.page.addStopBtn();
+        h.win.setTimeout(() => {
+          h.nav("/chat/n1");
+          h.page.addResponse("第一則的回覆");
+          h.page.removeStopBtn();
+          send.disabled = false;
+        }, 5000);
+      });
+      let tooEarly = 0;
+      h.doc.execCommand = (_c, _u, value) => {
+        if (send.disabled) tooEarly++;
+        editor.textContent = value;
+        return true;
+      };
+      h.clock.tick(2110);
+      h.type("第一則");
+      h.clock.tick(100);
+      h.click(h.doc.getElementById("rd-close"));
+      h.clock.tick(300);
+      h.click(h.reopenBtn());
+      h.clock.tick(wait);
+      h.type("第二則");
+      h.clock.tick(100000);
+      assert.strictEqual(sent.length + (h.pen().value === "第二則" ? 1 : 0), 2, `${wait}ms`);
+      assert.strictEqual(tooEarly, 0, `${wait}ms：還按不到送出鍵就寫進平台輸入框`);
+      h.cleanup();
+    }
+  });
 
   it("進對話後半秒內寫完、又回新對話頁（重鋪比網址監看先輪到）：文字放回輸入框", () => {
     for (let at = 500; at < 1200; at += 50) {
@@ -1006,8 +1202,8 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
       h.type("寫給 b 的");
       go("/new", "new");
       h.clock.tick(20000);
-      const sent = h.insertedTexts().includes("寫給 b 的");
-      assert.ok(sent || h.pen().value === "寫給 b 的", `${at}ms`);
+      const sent = h.insertedTexts().some((text) => text.endsWith("寫給 b 的"));
+      assert.strictEqual(h.pen().value, sent ? "" : "寫給 b 的", `${at}ms`);
       h.cleanup();
     }
   });
@@ -1372,8 +1568,11 @@ describe("送出與回應", () => {
     h.type("寫不進去的訊息");
     assert.ok(feedIncludes(h, zh.insert_fail), "應立即顯示 insert_fail");
     assert.equal(h.pen().placeholder, zh.pen_placeholder, "placeholder 應立即還原（busy 已釋放）");
+    assert.strictEqual(h.pen().value, "寫不進去的訊息", "文字還給輸入框，不留在一換頁就清掉的畫面上");
+    assert.ok(!feedIncludes(h, "寫不進去的訊息"));
     h.type("第二則");
-    assert.ok(feedIncludes(h, "第二則"), "busy 已釋放：第二則應直接進入新回合，不得卡佇列");
+    assert.strictEqual(h.feedTexts().filter((x) => x === zh.insert_fail).length, 2, "busy 已釋放：第二則應直接進入新回合，不得卡佇列");
+    assert.strictEqual(h.pen().value, "第二則");
     h.cleanup();
   });
 
