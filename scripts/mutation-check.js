@@ -133,8 +133,8 @@ const MUTATIONS = [
   },
   {
     name: "回合收尾前沒先檢查網址（監看還沒輪到時把排隊訊息送進別的對話）",
-    find: "      checkUrl();\n      if (seq !== resetSeq)",
-    replace: "      if (seq !== resetSeq)",
+    find: "      checkUrl(); // 要在 busy 清掉之前：首訊轉址靠 busy 認出是同一回合，否則排隊的訊息會被清掉\n",
+    replace: "",
   },
   {
     name: "平台自己改網址也算切走（剛寫的第一則訊息漏送）",
@@ -165,6 +165,36 @@ const MUTATIONS = [
     name: "同一個對話只換 query 也算切走（剛寫的訊息漏送）",
     find: "if (location.pathname !== oldPath && (pickedFromHistory",
     replace: "if ((pickedFromHistory",
+  },
+  {
+    name: "不經面板換到別的對話不算切走（送出另一個對話的草稿）",
+    find: "(pickedFromHistory || !wasNonConvo)) leftSeq++;",
+    replace: "pickedFromHistory) leftSeq++;",
+  },
+  {
+    name: "離開對話頁不算切走（按下那一頁的送出鍵）",
+    find: "        leftSeq++;\n",
+    replace: "",
+  },
+  {
+    name: "既有對話忙碌中換頁也當成首訊轉址（排隊訊息送進別的對話）",
+    find: "if (wasNonConvo && intoConvo && busy",
+    replace: "if (intoConvo && busy",
+  },
+  {
+    name: "回合收尾先清 busy 才檢查網址（首訊轉址時排隊訊息遺失）",
+    find: "      checkUrl(); // 要在 busy 清掉之前",
+    replace: "      busy = false;\n      checkUrl(); // 要在 busy 清掉之前",
+  },
+  {
+    name: "鋪上對話後節點不改記成目前路徑（平台沿用節點時翻回要白等到過期）",
+    find: "rememberNodes(nodes, false);",
+    replace: "rememberNodes(nodes, true);",
+  },
+  {
+    name: "換頁後不重啟網址監看（之後的換頁都認不得）",
+    find: "    watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測\n",
+    replace: "",
   },
   {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",

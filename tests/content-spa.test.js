@@ -260,6 +260,61 @@ describe("SPA 換頁", () => {
     }
   });
 
+  // 不經過歷史面板的切換（平台側邊欄、瀏覽器上一頁），以及離開對話頁，也一樣不得按下去。
+  for (const to of ["/chat/b", "/settings"]) {
+    it(`送出鍵還不能按時從既有對話離開（不經面板，到 ${to}）：不得按那一頁的送出鍵`, () => {
+      const sentAt = [];
+      let send;
+      const h = createHarness({
+        url: "https://claude.ai/chat/a",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addUserMsg("a 問");
+          send = page.addSendBtn();
+          send.disabled = true;
+          send.addEventListener("click", () => sentAt.push(win.location.pathname));
+        },
+      });
+      h.clock.tick(2110);
+      h.type("第一則訊息");
+      h.clock.tick(100);
+      h.nav(to);
+      send.disabled = false;
+      h.clock.tick(5000);
+      assert.deepEqual(sentAt, []);
+      h.cleanup();
+    });
+  }
+
+  it("在既有對話忙碌中不經面板換到別的對話：排隊訊息不得送過去，改鋪那個對話", () => {
+    const h = createHarness({
+      url: "https://claude.ai/chat/a",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addUserMsg("a 問");
+        page.addResponse("a 答");
+      },
+    });
+    h.clock.tick(2110);
+    h.type("第一則訊息");
+    h.type("排隊的追問");
+    h.clock.tick(1000);
+    h.nav("/chat/b");
+    h.page.clearMessages();
+    h.page.addUserMsg("b 問");
+    h.page.addResponse("b 答");
+    h.clock.tick(30000);
+    assert.deepEqual(h.insertedTexts(), ["第一則訊息"]);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.nav("/chat/c"); // 換過一次之後，監看仍要認得下一次
+    h.page.clearMessages();
+    h.page.addUserMsg("c 問");
+    h.clock.tick(2500);
+    assert.deepEqual(h.feedTexts(), ["c 問"]);
+    h.cleanup();
+  });
+
   // 起點忙碌與否都要送得出去：忙碌時若沿用舊回合的佇列，換頁一處理就被清掉。
   for (const busyBefore of [false, true]) {
     for (const wait of [100, 300, 500, 3000]) {
@@ -389,6 +444,11 @@ describe("SPA 換頁", () => {
       h.click(h.doc.querySelector(".rd-hist-item"));
       h.clock.tick(2500);
       assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"]);
+      h.click(h.doc.getElementById("rd-close"));
+      h.clock.tick(1000);
+      h.click(h.reopenBtn());
+      h.clock.tick(1000);
+      assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"], "闔上再翻回也要立刻鋪上");
       h.cleanup();
     });
   }
@@ -450,6 +510,28 @@ describe("SPA 換頁", () => {
       h.cleanup();
     });
   }
+
+  it("首訊轉址落在回覆剛寫完的空檔：排隊訊息仍要送出", () => {
+    for (let wait = 0; wait <= 1000; wait += 50) {
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+        },
+      });
+      h.clock.tick(3000);
+      h.type("第一則訊息");
+      h.type("排隊的追問");
+      h.page.addResponse("完");
+      for (let i = 0; i < 400 && !feedIncludes(h, "完"); i++) h.clock.tick(50);
+      h.clock.tick(wait);
+      h.nav("/chat/real");
+      h.clock.tick(5000);
+      assert.ok(h.insertedTexts().includes("排隊的追問"), `寫完後 ${wait}ms 轉址`);
+      h.cleanup();
+    }
+  });
 
   it("回覆還在浮現時切走、在新對話連寫兩句：舊回合的收尾不得讓第二句提早送出", () => {
     for (let wait = 0; wait <= 800; wait += 100) {

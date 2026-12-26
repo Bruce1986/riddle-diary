@@ -132,7 +132,7 @@
   let historyTarget = null;
   // 兩個只增不減的序號，讓非同步的後續步驟認得「自己那一回合已經不算數」：
   let resetSeq = 0; // 每次 resetState（換頁、闔上、停用）→ 不再收尾、不送排隊的訊息
-  let leftSeq = 0; // 只在切到別的對話時 → 不再按送出鍵（闔上日記時剛寫的訊息仍要送出）
+  let leftSeq = 0; // 只在切到別的對話、或離開對話頁時 → 不再按送出鍵（闔上日記時剛寫的訊息仍要送出）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -433,6 +433,7 @@
     if (!onOverlayPath()) {
       if (!overlay.classList.contains("rd-hidden")) {
         overlay.classList.add("rd-hidden");
+        leftSeq++;
         resetState(); // 清背景計時器（urlWatchId 一併被清）→ 立刻重啟監看
         watchUrlChanges();
       }
@@ -1126,7 +1127,7 @@
     if (waiting) waiting.remove();
     const seq = resetSeq;
     const after = () => {
-      checkUrl();
+      checkUrl(); // 要在 busy 清掉之前：首訊轉址靠 busy 認出是同一回合，否則排隊的訊息會被清掉
       if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
       busy = false;
       if (queued.length) return startTurn(queued.shift());
