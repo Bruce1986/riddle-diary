@@ -28,8 +28,8 @@ const MUTATIONS = [
   },
   {
     name: "busy 首訊轉址保護失效（X1：第一則回應被重置）",
-    find: "if (wasNonConvo && intoConvo && busy && !pickedFromHistory) {",
-    replace: "if (false) {",
+    find: "if (becameConvo && busy) return;",
+    replace: "",
   },
   {
     name: "暫時路徑不算進入對話（ChatGPT /c/local-chatgpt%3A… 首訊回應被重置）",
@@ -78,8 +78,8 @@ const MUTATIONS = [
   },
   {
     name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
-    find: "&& busy && !pickedFromHistory) {",
-    replace: "&& busy) {",
+    find: "const becameConvo = wasNonConvo && intoConvo && !pickedFromHistory;",
+    replace: "const becameConvo = wasNonConvo && intoConvo;",
   },
   {
     name: "點目前這個對話也當成離開（回覆與排隊訊息卡住）",
@@ -102,14 +102,14 @@ const MUTATIONS = [
     replace: "path: location.pathname,",
   },
   {
-    name: "只認節點不比文字（平台沿用節點換文字時要白等到過期）",
-    find: " && known.text === node.textContent;",
-    replace: ";",
+    name: "重記節點時不比文字（平台沿用節點換文字時要白等到過期）",
+    find: "path: known && known.text === text ? known.path : location.pathname,",
+    replace: "path: known ? known.path : location.pathname,",
   },
   {
     name: "不比路徑，記過的節點一律算舊的（切走又切回來要白等到過期）",
-    find: "!!known && known.path !== location.pathname && known.text",
-    replace: "!!known && known.text",
+    find: "return !!known && known.path !== location.pathname;",
+    replace: "return !!known;",
   },
   {
     name: "送出重試期間切走仍照按（送出另一個對話的草稿）",
@@ -178,8 +178,8 @@ const MUTATIONS = [
   },
   {
     name: "既有對話忙碌中換頁也當成首訊轉址（排隊訊息送進別的對話）",
-    find: "if (wasNonConvo && intoConvo && busy",
-    replace: "if (intoConvo && busy",
+    find: "const becameConvo = wasNonConvo && intoConvo",
+    replace: "const becameConvo = intoConvo",
   },
   {
     name: "回合收尾先清 busy 才檢查網址（首訊轉址時排隊訊息遺失）",
@@ -248,8 +248,33 @@ const MUTATIONS = [
   },
   {
     name: "還沒送出就切到別的對話，訊息跟著送過去",
-    find: "    const unsent = introPending && samePlace ? queued.slice() : [];\n",
-    replace: "    const unsent = introPending ? queued.slice() : [];\n",
+    find: "    const unsent = introPending && samePlace ? queued.splice(0) : [];\n",
+    replace: "    const unsent = introPending ? queued.splice(0) : [];\n",
+  },
+  {
+    name: "留著要送的訊息又放回輸入框（同一句變兩份）",
+    find: "introPending && samePlace ? queued.splice(0) : [];",
+    replace: "introPending && samePlace ? queued.slice() : [];",
+  },
+  {
+    name: "內容鋪好前寫的訊息，闔上或切走時無聲消失",
+    find: "      pen.value = queued.concat(pen.value || []).join(\"\\n\");\n",
+    replace: "",
+  },
+  {
+    name: "放回輸入框時蓋掉寫到一半的字",
+    find: "queued.concat(pen.value || [])",
+    replace: "queued",
+  },
+  {
+    name: "只有忙碌時轉址才改記節點路徑（在平台上聊第一則再翻回要白等到過期）",
+    find: "    if (becameConvo) {\n",
+    replace: "    if (becameConvo && busy) {\n",
+  },
+  {
+    name: "在 /settings 把還留在頁面上的舊節點忘掉（鋪上前一個對話）",
+    find: "    rememberNodes(messageNodes(), true);",
+    replace: "    rememberNodes(onOverlayPath() ? messageNodes() : [], true);",
   },
   {
     name: "重置後仍當成還在鋪內容",

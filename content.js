@@ -135,7 +135,7 @@
   // 換頁後到目的地的內容鋪好之前為 true。這段空檔裡眼前的輸入框、送出鍵、訊息可能還是上一個對話的，
   // 所以寫下的訊息先排進 queued，鋪好（introReady）才送。
   let introPending = false;
-  let leftSeq = 0; // 只在切到別的對話、或離開對話頁時 → 不再按送出鍵（闔上日記時剛寫的訊息仍要送出）
+  let leftSeq = 0; // 只在切到別的對話、或離開對話頁時 → 不再按送出鍵（闔上日記時，已經寫進平台輸入框的訊息仍要送出）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -378,13 +378,16 @@
     }
     if (trackStreamingTimer) { clearInterval(trackStreamingTimer); trackStreamingTimer = null; }
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
-    // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。闔上再翻回、
-    // 去 /settings 再回來都是同一個路徑，不會被當成舊節點，所以也不必清。
+    // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。
     resetSeq++;
     busy = false;
+    const pen = overlay && overlay.querySelector("#rd-pen");
+    if (queued.length && pen) {
+      // 還在排隊的訊息，畫面上還沒有那一行：放回輸入框，不讓文字無聲消失
+      pen.value = queued.concat(pen.value || []).join("\n");
+    }
     introPending = false;
     queued.length = 0;
-    const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
   }
 
@@ -404,15 +407,16 @@
   }
 
   // 網址沒變時呼叫：眼前的節點就是這個對話的（還沒換掉的舊節點保留原本的路徑）。
-  // 每次都整批重記，已經不在頁面上的節點不會一直被留著；非對話頁上沒有要認的節點。
+  // 每次都整批重記，已經不在頁面上的節點不會一直被留著。
+  // 非對話頁（/settings…）上也要記：前一個對話的節點可能還留在頁面上，去到下一個對話時仍要認得。
   function trackVisibleNodes() {
-    rememberNodes(onOverlayPath() ? messageNodes() : [], true);
+    rememberNodes(messageNodes(), true);
   }
 
-  // 別的對話留下來、內容也沒變的節點（平台可能沿用節點只換文字，那就算換好了）
+  // 別的對話留下來的節點。平台沿用節點只換文字的，rememberNodes 已改記成目前路徑，不算。
   function isLeftoverNode(node) {
     const known = lastRenderedNodes.get(node);
-    return !!known && known.path !== location.pathname && known.text === node.textContent;
+    return !!known && known.path !== location.pathname;
   }
 
   // 監看 SPA 換頁：各 AI 對話平台在側邊欄切換對話多半不會重整頁面，
@@ -441,6 +445,27 @@
     }
     const oldUrl = lastUrl;
     lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
+    // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
+    // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
+    // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
+    // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
+    let wasNonConvo = true;
+    let oldPath = null;
+    try {
+      oldPath = new URL(oldUrl).pathname;
+      wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
+    } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
+    const intoConvo = isConversationPath(location.pathname);
+    // 使用者自己前往的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
+    const pickedFromHistory = location.pathname === historyTarget;
+    const becameConvo = wasNonConvo && intoConvo && !pickedFromHistory;
+    if (becameConvo) {
+      // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的。
+      // 日記闔著、停用或還沒建立時也要改（在平台上聊了第一則才翻回）。
+      lastRenderedNodes.forEach((known) => {
+        if (known.path === oldPath) known.path = location.pathname;
+      });
+    }
     // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
     // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
     if (!overlay) {
@@ -475,37 +500,18 @@
       overlay.classList.remove("rd-hidden");
       updateReopenVisibility();
     }
-    // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
-    // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
+    // 轉址時若正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
     // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
-    // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
-    // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
-    // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
-    let wasNonConvo = true;
-    let oldPath = null;
-    try {
-      oldPath = new URL(oldUrl).pathname;
-      wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
-    } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-    const intoConvo = isConversationPath(location.pathname);
-    // 使用者自己前往的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
-    const pickedFromHistory = location.pathname === historyTarget;
-    if (wasNonConvo && intoConvo && busy && !pickedFromHistory) {
-      // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的
-      lastRenderedNodes.forEach((known) => {
-        if (known.path === oldPath) known.path = location.pathname;
-      });
-      return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
-    }
+    if (becameConvo && busy) return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
     // 平台自己在成為對話之前改網址（例如 / → /new）不算切走，剛寫的訊息仍要送出
     if (location.pathname !== oldPath && (pickedFromHistory || !wasNonConvo)) leftSeq++;
     // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
     // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
     clearInterval(urlWatchId);
     urlWatchId = null;
-    // 還沒送出的訊息：同一頁只改參數、或平台又改一次新對話頁的網址（例如 / → /new）時留著，換到別的對話就放棄
+    // 還沒送出的訊息：同一頁只改參數、或平台又改一次新對話頁的網址（例如 / → /new）時留著，換到別的對話就不送（resetState 放回輸入框）
     const samePlace = location.pathname === oldPath || (wasNonConvo && !intoConvo);
-    const unsent = introPending && samePlace ? queued.slice() : [];
+    const unsent = introPending && samePlace ? queued.splice(0) : [];
     resetState();
     queued.push(...unsent);
     introPending = true;

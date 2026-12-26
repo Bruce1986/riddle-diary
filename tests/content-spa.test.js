@@ -778,7 +778,7 @@ describe("SPA 換頁", () => {
 // 平台常見的順序是先換網址、過一陣子才換掉畫面。這段空檔裡眼前的輸入框、送出鍵、訊息都還是上一個對話的。
 describe("換頁後、目的地的內容還沒鋪好", () => {
   // 目的地要等 swapAfter 毫秒才換上；回傳各送出鍵是在哪個對話的畫面上被按的
-  function slowSwapPlatform({ url = "https://claude.ai/chat/a", swapAfter, replyAfter = 3000 }) {
+  function slowSwapPlatform({ url = "https://claude.ai/chat/a", first = "a", swapAfter, replyAfter = 3000 }) {
     const clicks = [];
     let mounted;
     const mount = (win, page, name) => {
@@ -796,7 +796,7 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     };
     const h = createHarness({
       url,
-      beforeLoad: (win, page) => mount(win, page, "a"),
+      beforeLoad: (win, page) => mount(win, page, first),
     });
     const go = (path, name) => {
       h.nav(path);
@@ -853,6 +853,33 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
+  // 新對話頁上已經看過的訊息，網址變成正式對話後還是同一段對話，不是別的對話留下的。
+  it("日記停用時在平台上聊了第一則、轉址後才翻回：立刻鋪上", () => {
+    const h = createHarness({ url: "https://claude.ai/new", enabled: false });
+    h.page.addUserMsg("原生的第一則");
+    h.clock.tick(800);
+    h.nav("/chat/n1");
+    h.clock.tick(1000);
+    h.click(h.reopenBtn());
+    h.clock.tick(400);
+    assert.deepEqual(h.feedTexts(), ["原生的第一則"]);
+    h.cleanup();
+  });
+
+  it("寫完第一則就闔上、轉址後才翻回：立刻鋪上", () => {
+    const { h } = slowSwapPlatform({ url: "https://claude.ai/new", first: "new", swapAfter: 0 });
+    h.clock.tick(3000);
+    h.type("第一則");
+    h.clock.tick(800);
+    h.click(h.doc.getElementById("rd-close"));
+    h.nav("/chat/n1");
+    h.clock.tick(5000);
+    h.click(h.reopenBtn());
+    h.clock.tick(400);
+    assert.deepEqual(h.feedTexts(), ["第一則", "新回覆"]);
+    h.cleanup();
+  });
+
   it("還沒送出、同一個對話只改了網址參數：訊息仍要送出", () => {
     const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
     h.clock.tick(2110);
@@ -864,10 +891,35 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.clock.tick(20000);
     assert.deepEqual(clicks, ["b"]);
     assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "新訊息", "新回覆"]);
+    assert.strictEqual(h.pen().value, "");
     h.cleanup();
   });
 
-  it("還沒送出就又切到別的對話：訊息不得送過去", () => {
+  it("回覆還沒寫完時排隊的訊息，闔上日記：文字放回輸入框，不得消失", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.type("第一則");
+    h.clock.tick(500);
+    h.type("排隊的");
+    h.click(h.doc.getElementById("rd-close"));
+    h.clock.tick(20000);
+    assert.deepEqual(h.insertedTexts(), ["第一則"]);
+    assert.strictEqual(h.pen().value, "排隊的");
+    h.cleanup();
+  });
+
+  it("在 /settings 時平台先換好下一個對話、才改網址：一到就鋪上，不得白等到過期", () => {
+    const { h, go } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    go("/settings", "b");
+    h.clock.tick(1500);
+    h.nav("/chat/b");
+    h.clock.tick(2000);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.cleanup();
+  });
+
+  it("還沒送出就又切到別的對話：訊息不得送過去，文字放回輸入框", () => {
     const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
     h.clock.tick(2110);
     go("/new", "new");
@@ -878,6 +930,73 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.clock.tick(20000);
     assert.deepEqual(clicks, []);
     assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    assert.strictEqual(h.pen().value, "新訊息");
+    h.cleanup();
+  });
+
+  for (const how of ["闔上", "popup 停用", "離開到 /settings"]) {
+    it(`還沒送出就${how}：文字放回輸入框，不得消失`, () => {
+      const { h, go, clicks } = slowSwapPlatform({ swapAfter: 2000 });
+      h.clock.tick(2110);
+      go("/chat/b", "b");
+      h.clock.tick(100);
+      h.type("第一句");
+      h.type("第二句");
+      h.pen().value = "寫到一半";
+      h.clock.tick(300);
+      if (how === "闔上") h.click(h.doc.getElementById("rd-close"));
+      if (how === "popup 停用") h.chrome.fire({ rd_enabled: { newValue: false } });
+      if (how === "離開到 /settings") h.nav("/settings");
+      h.clock.tick(5000);
+      assert.ok(h.isHidden());
+      assert.deepEqual(clicks, []);
+      assert.strictEqual(h.pen().value, "第一句\n第二句\n寫到一半");
+      h.cleanup();
+    });
+  }
+
+  for (const stay of [100, 1500]) {
+    it(`經過 /settings（停留 ${stay}ms）再到別的對話、晚 3 秒才換上：不得鋪上前一個對話`, () => {
+      const { h, go } = slowSwapPlatform({ swapAfter: 3000 });
+      h.clock.tick(2110);
+      h.nav("/settings");
+      h.clock.tick(stay);
+      go("/chat/b", "b");
+      h.clock.tick(20000);
+      assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+      h.cleanup();
+    });
+  }
+
+  it("上次網址監看之後才出現的訊息，從歷史面板切走、晚 2 秒才換上：不得鋪進別的對話", () => {
+    const { h, go } = slowSwapPlatform({ url: "https://claude.ai/new", first: "new", swapAfter: 2000 });
+    const link = h.page.addHistoryLink("/chat/b", "乙");
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      go("/chat/b", "b");
+    });
+    h.clock.tick(2150); // 剛輪詢過（700ms 一次）
+    h.page.addUserMsg("原生的第一則");
+    h.click(h.doc.getElementById("rd-bookmark"));
+    h.click(h.doc.querySelector(".rd-hist-item"));
+    h.clock.tick(1500);
+    assert.deepEqual(h.feedTexts(), []);
+    h.clock.tick(10000);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.cleanup();
+  });
+
+  it("換頁後平台一直沿用同樣的節點，等到過期鋪上之後闔上再翻回：立刻鋪上，不必再等一次", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.nav("/chat/a2");
+    h.clock.tick(20000);
+    assert.deepEqual(h.feedTexts(), ["a 問", "a 答"]);
+    h.click(h.doc.getElementById("rd-close"));
+    h.clock.tick(1000);
+    h.click(h.reopenBtn());
+    h.clock.tick(400);
+    assert.deepEqual(h.feedTexts(), ["a 問", "a 答"]);
     h.cleanup();
   });
 
@@ -1011,6 +1130,7 @@ describe("闔上／翻回 與 staleness 生命週期", () => {
     h.click(h.doc.getElementById("rd-close"));
     h.clock.tick(50); // 先讓 close 的 self-echo 落地——它會無條件 re-hide，殘留到斷言時會造成假綠
     h.click(h.reopenBtn()); // 翻回：resetState 清了 urlWatchId，兩條重啟路徑（click 直接／echo）都要驗
+    h.clock.tick(3000); // 等內容鋪好：鋪設中的輪詢也會檢查網址，太早換頁會替網址監看擋掉
     assert.ok(!h.isHidden());
     h.nav("/settings");
     h.clock.tick(1400);
@@ -1025,6 +1145,7 @@ describe("闔上／翻回 與 staleness 生命週期", () => {
     h.clock.tick(400);
     h.chrome.fire({ rd_enabled: { newValue: false } });
     h.chrome.fire({ rd_enabled: { newValue: true } });
+    h.clock.tick(3000);
     assert.ok(!h.isHidden());
     h.nav("/settings");
     h.clock.tick(1400);
