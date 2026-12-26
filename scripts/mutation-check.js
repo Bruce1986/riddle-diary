@@ -146,35 +146,12 @@ const MUTATIONS = [
       { find: "            watchUrlChanges(); // resetState 清了 urlWatchId：停用期間仍要監看路由，翻回按鈕才會跟著顯示/隱藏\n", replace: "" },
     ],
   },
-  // 註：翻回／重新啟用的顯式 clear 與 resetState 的條件 clear 互為雙保險（main 原設計），
-  // 單獨拔任一條會被另一條補位（單行突變會倖存＝冗餘防禦，非漏洞）。
-  // 因此以「複合突變」驗整組機制：顯式 clear ＋ resetState 補位線一起拔。
-  {
-    name: "闔上→翻回 stale 清空機制整組失效（空白等 15 秒）",
-    edits: [
-      { find: "        lastRenderedNodes.clear(); // 翻回即是要立刻鋪上目前對話，不必等節點換新\n", replace: "" },
-      { find: "    if (!state.enabled) lastRenderedNodes.clear();\n", replace: "" },
-      { find: "              lastRenderedNodes.clear(); // 重新啟用即是要立刻鋪上目前對話，不必等節點換新\n", replace: "" },
-    ],
-  },
-  {
-    name: "popup 停用→啟用 stale 清空機制整組失效",
-    edits: [
-      { find: "              lastRenderedNodes.clear(); // 重新啟用即是要立刻鋪上目前對話，不必等節點換新\n", replace: "" },
-      { find: "    if (!state.enabled) lastRenderedNodes.clear();\n", replace: "" },
-    ],
-  },
   {
     name: "翻回/重新啟用後不重啟 URL 監看——直接與 echo 路徑整組失效（overlay 蓋死頁面）",
     edits: [
       { find: "        startIntro();\n        watchUrlChanges();\n      }\n      updateReopenVisibility();", replace: "        startIntro();\n      }\n      updateReopenVisibility();" },
       { find: "              watchUrlChanges(); // resetState 清了 urlWatchId，必須重啟才能繼續偵測 SPA 換頁\n", replace: "" },
     ],
-  },
-  {
-    name: "watcher 離開對話頁不清 lastRenderedNodes（同對話 /settings 來回卡 stale）",
-    find: "      if (!PLATFORM.isExistingConversationPath(location.pathname)) lastRenderedNodes.clear();",
-    replace: "",
   },
   {
     name: "staleness 檢查失效（換對話鋪錯內容）",

@@ -123,7 +123,7 @@
   let urlWatchId = null; // watchUrlChanges 的輪詢（模組作用域，resetState 可清除）
   let openBookTimer = null; // 開書動畫的計時器：防連點重複 startIntro，resetState 一併清
   let trackStreamingTimer = null; // 載入串流中對話的追蹤輪詢（獨立於 activeResponseTimer，避免互清）
-  // 上次渲染的 DOM 節點實例集合，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
+  // 最近一次渲染或切走時的 DOM 節點實例，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
   // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
   let lastRenderedNodes = new Map();
@@ -180,7 +180,6 @@
             } else if (onOverlayPath()) { // 非對話頁則維持隱藏，不蓋住頁面
               overlay.classList.remove("rd-hidden");
               lastUrl = location.href;
-              lastRenderedNodes.clear(); // 重新啟用即是要立刻鋪上目前對話，不必等節點換新
               resetState();
               const feed = overlay.querySelector("#rd-feed");
               if (feed) feed.innerHTML = "";
@@ -309,7 +308,6 @@
       } else if (onOverlayPath()) { // 非對話頁不重現（stale 按鈕不得把 overlay 蓋到設定頁上）
         overlay.classList.remove("rd-hidden");
         lastUrl = location.href;
-        lastRenderedNodes.clear(); // 翻回即是要立刻鋪上目前對話，不必等節點換新
         resetState();
         const feed = overlay.querySelector("#rd-feed");
         if (feed) feed.innerHTML = "";
@@ -371,9 +369,8 @@
     }
     if (trackStreamingTimer) { clearInterval(trackStreamingTimer); trackStreamingTimer = null; }
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
-    // Gemini-review: 刻意「不」在此無條件清 lastRenderedNodes。chat→chat 切換時 resetState 會先跑，
-    // 清掉會讓 staleness 偵測失效；只有停用/闔上（enabled=false）時才清，重新翻回不必等節點換新。
-    if (!state.enabled) lastRenderedNodes.clear();
+    // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。闔上再翻回、
+    // 去 /settings 再回來都是同一個路徑，不會被當成舊節點，所以也不必清。
     historyTarget = null;
     busy = false;
     queued.length = 0;
@@ -431,9 +428,6 @@
         }
         return;
       }
-      // 離開對話頁（去 /new、/、/settings…）→ 清掉上次節點集合，釋放對 detached 節點的參照。
-      // 對話→對話直接切換時目的地仍是對話頁，不會清，stale 偵測照常運作。
-      if (!PLATFORM.isExistingConversationPath(location.pathname)) lastRenderedNodes.clear();
       // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面
       if (!onOverlayPath()) {
         if (!overlay.classList.contains("rd-hidden")) {
