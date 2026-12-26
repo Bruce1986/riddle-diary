@@ -443,6 +443,7 @@
     if (overlay.classList.contains("rd-hidden")) {
       // 使用者主動闔上（enabled=false）→ 保持隱藏，重載交由「翻回」按鈕處理
       if (!state.enabled) {
+        personaSent = false; // 闔上期間換到新對話，翻回後的第一則也要前置人設（既有對話另有判斷擋住）
         updateReopenVisibility(); // 闔上狀態下換頁：翻回按鈕跟著路由顯示/隱藏
         return;
       }
@@ -949,6 +950,11 @@
       document.documentElement.appendChild(rdTextHolder);
     }
     rdTextHolder.replaceChildren(clone);
+    // 剛插入的 content-visibility:auto 節點還沒被判定可見，innerText 會整塊略過。只改 auto；
+    // hidden 是平台刻意藏起來的，不動。
+    [clone, ...clone.querySelectorAll("*")].forEach((el) => {
+      if (getComputedStyle(el).contentVisibility === "auto") el.style.contentVisibility = "visible";
+    });
     let text = (clone.innerText || "").replace(/\u00A0/g, " ").trim();
     rdTextHolder.replaceChildren();
     text = text.replace(/^(Claude|ChatGPT|Gemini|Assistant|Model)\s+(responded|said)\s*:?\s*|^You\s+said\s*:?\s*/i, "");

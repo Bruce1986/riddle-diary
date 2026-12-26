@@ -1083,6 +1083,37 @@ describe("送出與回應", () => {
     h.cleanup();
   });
 
+  for (const how of ["日記開著", "闔上", "popup 停用"]) {
+    it(`同一頁換到另一個新對話（換頁時${how}）：第一則重新前置 persona`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/new",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+        },
+      });
+      h.clock.tick(3000);
+      h.type("甲");
+      h.nav("/chat/n1");
+      h.page.addResponse("甲的回覆");
+      h.clock.tick(20000);
+      if (how === "闔上") h.click(h.doc.getElementById("rd-close"));
+      if (how === "popup 停用") h.chrome.fire({ rd_enabled: { newValue: false } });
+      h.nav("/new");
+      h.page.clearMessages();
+      h.clock.tick(3000);
+      if (how === "闔上") h.click(h.reopenBtn());
+      if (how === "popup 停用") h.chrome.fire({ rd_enabled: { newValue: true } });
+      h.clock.tick(3000);
+      h.type("乙");
+      h.clock.tick(200);
+      const [first, second] = h.insertedTexts();
+      assert.ok(first.endsWith("甲") && first.length > 1, "第一個對話應有 persona");
+      assert.strictEqual(second, first.slice(0, -1) + "乙");
+      h.cleanup();
+    });
+  }
+
   it("既有對話（重新整理後）送出：不前置 persona", () => {
     const h = createHarness({
       beforeLoad: (win, page) => {
@@ -1172,6 +1203,22 @@ describe("渲染保護", () => {
       line.textContent.includes("第一段內容\n第二段內容"),
       "段落之間必須保留換行（textContent=" + JSON.stringify(line.textContent) + "）"
     );
+    h.cleanup();
+  });
+
+  it("平台對訊息用 content-visibility:auto：整則與其中一段都要取得到文字", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        const style = win.document.createElement("style");
+        style.textContent = ".cv-auto { content-visibility: auto; }";
+        win.document.head.appendChild(style);
+        page.addUserMsg("問").classList.add("cv-auto");
+        page.addResponseParas(["第一段", "第二段"]).firstChild.classList.add("cv-auto");
+      },
+    });
+    h.clock.tick(400);
+    assert.deepEqual(h.feedTexts(), ["問", "第一段\n第二段"]);
+    assert.equal(h.doc.querySelectorAll('[style*="content-visibility"]').length, 0, "不得改到平台自己的節點");
     h.cleanup();
   });
 

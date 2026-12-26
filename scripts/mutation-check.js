@@ -197,6 +197,21 @@ const MUTATIONS = [
     replace: "",
   },
   {
+    name: "闔上期間換到新對話，翻回後不前置人設",
+    find: "        personaSent = false; // 闔上期間換到新對話，翻回後的第一則也要前置人設（既有對話另有判斷擋住）\n",
+    replace: "",
+  },
+  {
+    name: "換到另一個新對話後不再前置人設",
+    find: "    personaSent = false; // 新對話要重新前置人設\n",
+    replace: "",
+  },
+  {
+    name: "平台用 content-visibility:auto 的訊息取出空字串",
+    find: "      if (getComputedStyle(el).contentVisibility === \"auto\") el.style.contentVisibility = \"visible\";\n",
+    replace: "",
+  },
+  {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
     find: "    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n    if (!onOverlayPath()) {",
     replace: "      if (false) {",
