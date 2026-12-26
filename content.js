@@ -24,6 +24,14 @@
     return;
   }
 
+  // 首訊送出後的暫時對話路徑（選用；目前只有 chatgpt.com 的 /c/local-chatgpt%3A<uuid>）。
+  function isPendingConversationPath(pathname) {
+    return (
+      typeof PLATFORM.isPendingConversationPath === "function" &&
+      PLATFORM.isPendingConversationPath(pathname)
+    );
+  }
+
   // i18n helper（messages.js + i18n.js 注入後掛在 globalThis.RiddleDiary.i18n）
   const _i18n = (globalThis.RiddleDiary && globalThis.RiddleDiary.i18n) || null;
   function t(key) {
@@ -345,7 +353,14 @@
     if (activeResponseTimer) { clearInterval(activeResponseTimer); activeResponseTimer = null; }
     if (introPoll) { clearInterval(introPoll); introPoll = null; }
     if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
-    if (openBookTimer) { clearTimeout(openBookTimer); openBookTimer = null; }
+    if (openBookTimer) {
+      // 翻書動畫進行中被重置（換網址、闔上）：直接完成翻開、移除書封。只清計時器的話，
+      // 書封會停在透明的 rd-open 狀態永遠不移除（仍蓋在最上層吃點擊），開場白也被 startIntro 的書封守門擋下。
+      clearTimeout(openBookTimer);
+      openBookTimer = null;
+      const cover = overlay && overlay.querySelector("#rd-cover");
+      if (cover) cover.remove();
+    }
     if (trackStreamingTimer) { clearInterval(trackStreamingTimer); trackStreamingTimer = null; }
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
     // Gemini-review: 刻意「不」在此無條件清 lastRenderedNodes。chat→chat 切換時 resetState 會先跑，
@@ -406,11 +421,17 @@
       // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
       // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
       // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
+      // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
+      // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
+      // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
       let wasNonConvo = true;
       try {
-        wasNonConvo = !PLATFORM.isExistingConversationPath(new URL(oldUrl).pathname);
+        const oldPath = new URL(oldUrl).pathname;
+        wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
       } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-      if (wasNonConvo && PLATFORM.isExistingConversationPath(location.pathname) && busy) {
+      const intoConvo =
+        PLATFORM.isExistingConversationPath(location.pathname) || isPendingConversationPath(location.pathname);
+      if (wasNonConvo && intoConvo && busy) {
         return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
       }
       // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
@@ -600,6 +621,9 @@
   }
 
   function startIntro() {
+    // 書封還沒翻開：開場交給 openBook（它會先移除書封再呼叫這裡）。否則換頁監看、
+    // 翻回按鈕等路徑會先在書封底下寫一次開場白，翻開後再寫一次 → 重複兩行。
+    if (overlay.querySelector("#rd-cover")) return;
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白
@@ -865,8 +889,11 @@
       if (!rdTextHolder) {
         rdTextHolder = document.createElement("div");
         rdTextHolder.id = "rd-text-holder";
+        rdTextHolder.setAttribute("aria-hidden", "true");
+        // 不可用 visibility:hidden：innerText 依規範會略過 visibility 非 visible 的文字，
+        // Chrome 159 實測整段回覆取出空字串（三站日記都顯示不出回覆）。改用移出畫面＋透明。
         rdTextHolder.style.cssText =
-          "position:absolute;left:-99999px;top:0;width:640px;visibility:hidden;white-space:pre-wrap;";
+          "position:absolute;left:-99999px;top:0;width:640px;opacity:0;pointer-events:none;white-space:pre-wrap;";
         document.documentElement.appendChild(rdTextHolder);
       }
     }
@@ -907,13 +934,18 @@
     if (pen) pen.placeholder = t("pen_placeholder_busy");
     ink(text, "rd-me");
     let toSend = text;
-    if (state.persona && !personaSent) {
-      toSend = getPersona() + text;
-      personaSent = true;
-    }
+    // 人設只在「新對話」的第一則前置（owner 2026-12-23 裁決 B）：既有對話裡已帶過人設，
+    // 重新整理或換對話後再前置，只會在原平台的對話裡累積重複的人設段落。
+    const inExistingConvo =
+      PLATFORM.isExistingConversationPath(location.pathname) ||
+      isPendingConversationPath(location.pathname);
+    const withPersona = state.persona && !personaSent && !inExistingConvo;
+    if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
     if (sendToClaude(toSend)) {
+      // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
+      if (withPersona) personaSent = true;
       watchResponse(baseline, prev);
     } else {
       // 送出失敗：重置 busy 並清掉佇列（否則排隊中的訊息會永遠卡住），還原提示

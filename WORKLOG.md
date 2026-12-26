@@ -1,5 +1,80 @@
 # WORKLOG
 
+## 2026-12-22 — 修三站日記都顯示不出回覆（Chrome 159 innerText＋ChatGPT 改版）
+
+**症狀**（Claude in Chrome 三站實測，Chrome 159）：三站「寫字→送出」都成功、AI 也照人設回覆，
+但日記都卡在「墨水正在紙頁上凝聚……」後逾時（no_echo）；ChatGPT 首訊轉到 `/c/<id>` 後顯示 load_fail。
+
+**根因 1（三站共通）**：`cleanText` 把 clone 掛進 `visibility:hidden` 的 `#rd-text-holder` 再取 `innerText`。
+innerText 依規範略過 visibility 非 visible 的文字，Chrome 159 實測連 `<div style="visibility:hidden"><p>abc</p></div>`
+都取出空字串 → 每則回覆都被當成空的。改為移出畫面＋`opacity:0; pointer-events:none`＋`aria-hidden`；
+同一則回覆在頁面上實測：hidden 版 0 字、新版 249 字。
+
+**根因 2（ChatGPT）**：chatgpt.com 已無 `data-message-author-role`，改用
+`data-transcript-key="user-message-…"`／`"assistant-message-N"`。selectors 補上新屬性、舊的留作 fallback。
+
+**測試**：jsdom 沒有 innerText，harness 的近似版原本不管 visibility，所以這個 bug 測試抓不到。
+harness 改成略過 visibility:hidden 文字（最近一個有明確 visibility 的祖先決定）：換回舊 content.js
+有 20 項轉紅、新版全綠。新增 chatgpt 新 DOM 的 selector 測試 2 條（舊 selectors 下轉紅）。
+
+**換載修正版複測（同日）再找到三個問題，一併修正：**
+
+- **ChatGPT 中文介面停止鍵**：aria-label 是「停止」、沒有 data-testid，原 selector 只認 `Stop` → 偵測不到串流。
+  三站 stopBtn 都補 `aria-label*="停止"`；claude 另補實測的 `data-testid="chat-input-stop"`。
+- **ChatGPT 首訊轉址經過暫時路徑**：實測 `/` →（約 1.6 秒）`/c/local-chatgpt%3A<uuid>` →（約 5.6 秒）`/c/<id>`。
+  暫時路徑不被 `isExistingConversationPath` 認得，busy 中的首訊轉址保護失效，日記被清空、回覆遺失。
+  平台檔新增選用的 `isPendingConversationPath`（目前只有 chatgpt 宣告），content.js 把「進入／離開暫時路徑」
+  都視為同一回合。harness 新增 `patchPlatforms` 選項，以 claude 夾具模擬兩段跳轉。
+- **開場白重複兩行**（Gemini 開頁、claude 按翻回後都重現）：書封還沒翻開時，換頁監看或翻回按鈕就先呼叫
+  `startIntro`，翻開書封又呼叫一次。`startIntro` 開頭改為「書封還在就不動作」，交給 openBook。
+
+- **ChatGPT 助理訊息 key 會變**（12-23 再測）：外層 `data-transcript-key` 從前一天的 `assistant-message-0`
+  變成 `assistant-item`，selector 又對不到。改以兩次都存在的內層 `data-chatgpt-assistant-response` 為主，
+  外層 key 只比對 `assistant-`／`user-` 前綴；巢狀命中由 content.js 的 outermost() 去重。
+
+- **Claude 回覆尾端多出時間戳**（12-23）：回覆元素內含訊息工具列 `data-testid="message-actions"`，
+  其中 `<time>` 印出「just now」「4 hours ago」，跟著寫進日記。claude noise 補上工具列與 `time`。
+
+**人設只在新對話前置**（owner 12-23 裁決 B）：原本頁面重新載入或換對話後，下一則訊息會再前置一次人設
+（`personaSent` 每次載入重置，v0.3.1 起如此），原平台的既有對話因此累積重複人設。改為目前路徑是既有對話
+（或暫時對話路徑）就不前置；三站新對話路徑（/new、/、/app）皆確認不被誤判為既有對話。
+
+**版號規則**（owner 12-23）：每次修改都改版號（本 PR 0.4.0 → 0.4.1 → 0.4.2）。`package-extension.sh`
+打包時在 ZIP 內的 manifest 寫入 `version_name`＝「版號 (commit)」，工作區不乾淨加 `-dirty`；
+Chrome 的 `version` 只收純數字，commit 只能放 version_name。repo 裡的 manifest 不含 version_name。
+
+**12-23 22:20 實機驗收（v0.4.2 (fe35e57)）**：Claude 既有對話追加一則，新訊息不前置人設（使用者訊息 3 則、含人設仍 2 則）；
+新對話第一則前置人設恰一次；回覆尾端不再有時間戳。同輪發現：Claude 開延伸思考／工具時，回覆開頭有
+`data-testid="TurnStatus"` 狀態列（「Working out the solstice date in Taipei time.」）被寫進日記，
+加進 Claude noise（測試先紅後綠），版號 0.4.3。
+
+**12-23 獨立審查（子代理，Codex 額度用完代替）後的修正，版號 0.4.4**：
+- 翻書動畫（900ms）期間換網址：resetState 只清計時器，書封停在透明 rd-open 狀態不移除、仍吃點擊，
+  開場白又被書封守門擋下 → 空白頁。改為 resetState 遇到動畫中就直接完成翻開（移除書封）。
+- 原「暫時路徑」測試只守到「來源是暫時路徑」那半段；ChatGPT 實際靠的是「目的地是暫時路徑」那半段，
+  拿掉它全套照樣綠。補上目的地測試與暫時路徑上送出不前置人設的測試，兩條突變都登錄。
+- 第一則寫入失敗（insertText 回 false）時 personaSent 已先設為 true，重送不帶人設、對話建立後也補不上
+  → 改成寫入成功才標記。harness 新增 execCommand: "failOnce"。
+- ChatGPT response 拿掉外層 data-transcript-key 前綴（outermost() 會留外層，外層若有非回覆項目會被寫進日記）；
+  12-23 實機量過外層與內層文字目前一致，屬預防。
+- Claude 停止鍵拿掉「停止」子字串比對（中文字樣沒實機確認過，常駐的「停止錄音」類按鈕會讓回覆一直判為串流中）。
+- 未處理：ChatGPT 的 GPT／專案對話路徑（審查者推測是 /g/…/c/<id>，未查證）不符合 /c/ 開頭的判斷，
+  首訊轉址保護與人設 B 都照顧不到；先列已知問題。
+**12-24 再一輪審查（子代理）後的修正**：
+- ChatGPT、Gemini 的中文停止鍵原本用「停止」子字串比對，和上面 Claude 那條是同一個問題；兩站的字樣有實測
+  （「停止」「停止回覆」），改成整個 aria-label 相等，「停止朗讀」之類的按鈕不再被當成串流中。
+- 上面「換回舊 content.js 有 20 項轉紅」原寫「10 多項」，照 `269f22e` 的檔案重跑是 168 項裡 20 項失敗，更正。
+- 未處理：第一則寫進輸入框但沒送出去（送出鍵一直不能按、Enter 後備也無效）時 personaSent 已是 true，下一則不帶人設
+  （重新整理可救回）。試過「等不到任何回覆就重設」，但訊息其實已送出、只是 36 秒內沒偵測到回覆而網址又沒變時，
+  下一則會重複前置人設，已還原；要分得出「沒送出」得看輸入框裡的字還在不在，留待實機確認。
+- 未處理：停在暫時路徑且忙碌中點進另一個舊對話，會被當成同一回合（「在 / 忙碌中點舊對話」本來就有同樣的洞）；
+  GPT／專案對話路徑仍照上面列為已知問題，網址形式沒有實機確認前不改。
+**12-26 版號 0.4.5**：12-24 那輪改了 ChatGPT、Gemini 的停止鍵比對，版號卻停在 0.4.4，和 12-23 的 0.4.4 分不出來；補進版號並在商店版本表加一列。程式沒有再改。
+**偶發未重現**：Gemini 新對話第一則曾只浮現前 7 字（完整 60 字），同條件再測一次正常，原因未確定。
+
+新增測試都先確認在舊程式碼下轉紅。版號 0.4.0 → **0.4.1**（0.4.0 未上架，但已做過一份壞的朋友測試包，
+改版號以便區分）。
+
 ## 2026-08-09 — CI 加上突變驗證 job
 
 PR #4 留下的 follow-up：CI 只跑 lint + test，不跑 `npm run test:mutation`，

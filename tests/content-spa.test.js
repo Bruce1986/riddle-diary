@@ -93,6 +93,88 @@ describe("SPA 換頁", () => {
     h.cleanup();
   });
 
+  // chatgpt.com 2026-12 實測：首訊後網址先到暫時路徑 /c/local-chatgpt%3A<uuid>，
+  // 約 4 秒後才換成正式 /c/<id>。兩段跳轉都發生在 busy 中，都不得重置本回合。
+  it("首訊轉址保護：busy 中經過平台宣告的暫時路徑再到正式對話路徑，都不得重置", () => {
+    const h = createHarness({
+      url: "https://claude.ai/",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+      patchPlatforms: (platforms) => {
+        platforms.claude.isPendingConversationPath = (p) => /^\/chat\/local-/.test(p);
+      },
+    });
+    h.type("第一則訊息");
+    h.nav("/chat/local-abc"); // 暫時路徑
+    h.clock.tick(1400);
+    assert.ok(feedIncludes(h, "第一則訊息"), "轉到暫時路徑不得清空 feed");
+    assert.ok(feedIncludes(h, zh.ink_waiting), "轉到暫時路徑不得殺掉回應 watcher");
+    h.nav("/chat/real-id"); // 正式路徑
+    h.clock.tick(1400);
+    assert.ok(feedIncludes(h, "第一則訊息"), "暫時路徑→正式路徑不得清空 feed");
+    assert.ok(feedIncludes(h, zh.ink_waiting), "暫時路徑→正式路徑不得殺掉回應 watcher");
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(300 * 12);
+    assert.ok(feedIncludes(h, "第一則回覆"), "第一則回應應被渲染");
+    h.cleanup();
+  });
+
+  // chatgpt.com 的暫時路徑 /c/local-chatgpt%3A… 不符合 isExistingConversationPath（只認 /c/<uuid>），
+  // 能保住第一則回覆靠的是「目的地是暫時路徑也算進入對話」這半段（獨立審查 12-23 指出原測試沒守到）。
+  // 這裡用一條不算既有對話、但屬 overlay 頁的暫時路徑模擬同樣條件。
+  it("首訊轉址保護：目的地是不算既有對話的暫時路徑，也不得重置", () => {
+    const h = createHarness({
+      url: "https://claude.ai/",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+      patchPlatforms: (platforms) => {
+        platforms.claude.isPendingConversationPath = (p) => /^\/project\/local-/.test(p);
+      },
+    });
+    h.type("第一則訊息");
+    h.nav("/project/local-abc"); // 暫時路徑：不符合 /chat/ 的既有對話判斷
+    h.clock.tick(1400);
+    assert.ok(feedIncludes(h, "第一則訊息"), "轉到暫時路徑不得清空 feed");
+    assert.ok(feedIncludes(h, zh.ink_waiting), "轉到暫時路徑不得殺掉回應 watcher");
+    h.nav("/chat/real-id");
+    h.clock.tick(1400);
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(300 * 12);
+    assert.ok(feedIncludes(h, "第一則回覆"), "第一則回應應被渲染");
+    h.cleanup();
+  });
+
+  // 2026-12-22 實機：gemini.google.com 一開頁就換網址、claude.ai 按「翻回」後，
+  // 書封還沒翻開開場白就先寫進 feed，翻開書封又寫一次 → 開場白出現兩行。
+  it("書封未翻開時換頁：翻開後開場白只出現一次", () => {
+    const h = createHarness({ url: "https://claude.ai/", skipCover: false });
+    h.nav("/new"); // 書封還在時平台換網址 → 監看排程 startIntro
+    h.clock.tick(700 + 600);
+    h.click(h.doc.getElementById("rd-cover"));
+    h.clock.tick(900 + 300 * 80);
+    const intros = h.feedTexts().filter((x) => x === zh.intro_line);
+    assert.strictEqual(intros.length, 1, `開場白應只有一行，實際：${JSON.stringify(h.feedTexts())}`);
+    h.cleanup();
+  });
+
+  // 獨立審查 12-23 發現：點書封後 900ms 翻頁動畫期間換網址，resetState 清掉動畫計時器，
+  // 書封就停在透明的 rd-open 狀態永遠不移除（仍蓋在最上層吃點擊），開場白也被書封守門擋下 → 空白頁。
+  it("翻書動畫期間換頁：書封仍會移除、開場白出現一次", () => {
+    const h = createHarness({ url: "https://claude.ai/", skipCover: false });
+    h.click(h.doc.getElementById("rd-cover"));
+    h.clock.tick(300); // 動畫進行中
+    h.nav("/new");
+    h.clock.tick(4000);
+    assert.strictEqual(h.doc.getElementById("rd-cover"), null, "書封應已移除，不可殘留成透明遮罩");
+    const intros = h.feedTexts().filter((x) => x === zh.intro_line);
+    assert.strictEqual(intros.length, 1, `開場白應只有一行，實際：${JSON.stringify(h.feedTexts())}`);
+    h.cleanup();
+  });
+
   it("導航到 /settings：隱藏 overlay；導回對話頁：自動重現並重鋪", () => {
     const h = createHarness({
       beforeLoad: (win, page) => page.addUserMsg("內容"),
@@ -397,13 +479,15 @@ describe("送出與回應", () => {
     h.cleanup();
   });
 
-  it("persona 只在本次載入的第一則訊息前置一次", () => {
+  // 2026-12-23 owner 裁決 B：人設只在「新對話」的第一則前置；既有對話（重新整理、換對話）
+  // 不再前置，否則原平台的對話裡每重載一次就多一段重複人設。
+  it("persona 只在新對話的第一則訊息前置一次", () => {
     const personaZh = claudePlatform.personaLocales.zh_TW;
     const h = createHarness({
+      url: "https://claude.ai/new",
       beforeLoad: (win, page) => {
         page.addEditor();
         page.addSendBtn();
-        page.addUserMsg("既有訊息");
       },
     });
     h.clock.tick(400);
@@ -417,6 +501,60 @@ describe("送出與回應", () => {
     h.clock.tick(2000);
     h.type("訊息二");
     assert.equal(h.insertedTexts()[1], "訊息二", "第二則不得再前置 persona");
+    h.cleanup();
+  });
+
+  it("既有對話（重新整理後）送出：不前置 persona", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addUserMsg("既有訊息");
+      },
+    });
+    h.clock.tick(400);
+    h.type("接續的訊息");
+    assert.deepEqual(h.insertedTexts(), ["接續的訊息"], "既有對話不得再前置 persona");
+    h.cleanup();
+  });
+
+  // 獨立審查 12-23：原本先標記 personaSent 才送出，第一則送失敗（insertText 失敗）重送就不帶人設，
+  // 對話建立後依裁決 B 也不會再補 → 整段對話沒有人設。
+  it("新對話第一則送出失敗：重送時仍前置 persona", () => {
+    const personaZh = claudePlatform.personaLocales.zh_TW;
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      execCommand: "failOnce", // 第一次寫入輸入框失敗（sendToClaude 回 false）
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+    });
+    h.clock.tick(400);
+    h.type("第一次");
+    assert.ok(feedIncludes(h, zh.insert_fail), "第一次應顯示寫入失敗");
+    assert.deepEqual(h.insertedTexts(), [], "失敗的那次不應記錄寫入");
+    h.type("第二次");
+    const inserts = h.insertedTexts();
+    assert.equal(inserts.length, 1);
+    assert.ok(inserts[0].startsWith(personaZh), "送出失敗後重送仍應前置 persona");
+    h.cleanup();
+  });
+
+  it("停在暫時對話路徑時送出：不前置 persona（該對話已由前一則帶過人設）", () => {
+    const h = createHarness({
+      url: "https://claude.ai/project/local-abc",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+      patchPlatforms: (platforms) => {
+        platforms.claude.isPendingConversationPath = (p) => /^\/project\/local-/.test(p);
+      },
+    });
+    h.clock.tick(400);
+    h.type("暫時路徑上的訊息");
+    assert.deepEqual(h.insertedTexts(), ["暫時路徑上的訊息"], "暫時路徑不得前置 persona");
     h.cleanup();
   });
 

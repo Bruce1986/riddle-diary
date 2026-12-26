@@ -179,6 +179,11 @@ https://github.com/bruce1986/riddle-diary/issues
 |---------|------|---------|--------|
 | 0.3.1 | 2026-07-06 | 準備首次 Chrome Web Store 上架，調整 Manifest 與隱私政策宣告。 | Draft |
 | 0.4.0 | 2026-07-07 | 加入 ChatGPT 與 Gemini 平台支援；一個擴充，三大 AI 平台同款日記體驗。 | Draft |
+| 0.4.1 | 2026-12-22 | 修正新版 Chrome 下三站日記都顯示不出回覆；跟上 ChatGPT 改版；修正開場白重複。 | Draft |
+| 0.4.2 | 2026-12-23 | ChatGPT 回覆 selector 改抓穩定屬性；濾掉 Claude 回覆尾端時間戳；人設只在新對話第一則前置。 | Draft |
+| 0.4.3 | 2026-12-23 | 濾掉 Claude 回覆開頭的思考／工具狀態列（TurnStatus）。 | Draft |
+| 0.4.4 | 2026-12-23 | 翻書動畫中換頁不再殘留透明書封；第一則寫入失敗後重送仍前置人設；ChatGPT 回覆只取內層容器；Claude 停止鍵不再用「停止」子字串比對。 | Draft |
+| 0.4.5 | 2026-12-26 | ChatGPT、Gemini 中文停止鍵改成比對整個字串，「停止朗讀」之類的按鈕不再讓回覆一直被判為串流中。 | Draft |
 
 
 ## Review Notes

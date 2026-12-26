@@ -216,8 +216,9 @@ function makePage(win) {
 //   url            初始網址（預設 claude.ai 的既有對話頁）
 //   enabled        rd_enabled 初值（預設 true）
 //   skipCover      預設 true：設 rd_skipcover 讓 buildOverlay 直接 startIntro
-//   execCommand    "ok"（預設，回 true）| "fail"（回 false）| "absent"（不定義，走 catch）
+//   execCommand    "ok"（預設，回 true）| "fail"（回 false）| "failOnce"（第一次回 false、之後同 ok）| "absent"（不定義，走 catch）
 //   beforeLoad(win, page)  content script 載入前的 hook（佈置初始 DOM 等）
+//   patchPlatforms(platforms)  平台檔載入後、content.js 載入前的 hook（模擬其他平台的路由行為）
 function createHarness(options = {}) {
   const {
     url = "https://claude.ai/chat/test-1",
@@ -225,6 +226,7 @@ function createHarness(options = {}) {
     skipCover = true,
     execCommand = "ok",
     beforeLoad = null,
+    patchPlatforms = null,
   } = options;
 
   // 靜音 jsdom 的「Not implemented: navigation」（location.href 賦值屬預期的 hard-reload 路徑）
@@ -247,6 +249,15 @@ function createHarness(options = {}) {
       "P", "DIV", "LI", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "TR",
       "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "ARTICLE", "HR",
     ]);
+    // 真瀏覽器（Chrome 159 實測）的 innerText 會略過 visibility 非 visible 的文字；
+    // 以 inline style 近似：最近一個有明確 visibility 的祖先（含自身）決定是否可見。
+    const isHidden = (el) => {
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        const v = e.style && e.style.visibility;
+        if (v) return v !== "visible";
+      }
+      return false;
+    };
     Object.defineProperty(win.HTMLElement.prototype, "innerText", {
       configurable: true,
       get() {
@@ -254,6 +265,7 @@ function createHarness(options = {}) {
         (function walk(node) {
           for (const child of node.childNodes) {
             if (child.nodeType === 3) {
+              if (isHidden(child.parentElement)) continue;
               parts.push(child.data);
             } else if (child.nodeType === 1) {
               if (child.tagName === "BR") { parts.push("\n"); continue; }
@@ -274,8 +286,10 @@ function createHarness(options = {}) {
     win.CSS.escape = (s) => String(s).replace(/[^a-zA-Z0-9_-]/g, (c) => "\\" + c);
   }
   const insertedTexts = [];
-  if (execCommand === "ok") {
+  if (execCommand === "ok" || execCommand === "failOnce") {
+    let failNext = execCommand === "failOnce";
     win.document.execCommand = (cmd, _ui, val) => {
+      if (failNext) { failNext = false; return false; }
       if (cmd === "insertText") insertedTexts.push(String(val));
       return true;
     };
@@ -296,6 +310,7 @@ function createHarness(options = {}) {
 
   // 依 manifest 順序載入全部 content script（boot 於 content.js 載入時同步完成）
   for (const rel of CONTENT_SCRIPTS) {
+    if (rel === "content.js" && patchPlatforms) patchPlatforms(win.RiddleDiary.platforms);
     compiled(rel).runInContext(ctx);
   }
 

@@ -494,3 +494,153 @@ describe("writeStrategy enum", () => {
 // 註：「manifest 載入順序」測試已移到 tests/manifest-load.test.js。
 // node --test 各測試檔在獨立 process 執行，那裡有天然乾淨的環境，
 // 不需在此檔做 require.cache 備份/還原的脆弱操作。
+
+// 2026-12-22 chatgpt.com 實測 DOM（節錄結構）：已無 data-message-author-role，
+// 改以 data-transcript-key 區分使用者／助理訊息。selectors 必須對得到新結構，
+// 否則送出後轉到 /c/<id> 時會找不到任何訊息而顯示 load_fail。
+describe("chatgpt selectors 對得到 2026-12 改版後的 DOM", () => {
+  const { JSDOM } = require("jsdom");
+  const { document } = new JSDOM(`
+    <main>
+      <div data-transcript-key="user-message-1x4ldl1-0">
+        <h4 class="sr-only">你說：</h4><div>你好，請用一句話介紹你自己。</div>
+      </div>
+      <div data-transcript-key="assistant-message-0" data-turn-response="answer">
+        <h4 class="sr-only">ChatGPT 說：</h4>
+        <div data-chatgpt-assistant-response="" data-final-response="">
+          <p>我是「墨水日記」。</p>
+        </div>
+      </div>
+    </main>`).window;
+  const sel = chatgptPlatform.selectors;
+
+  // response 只認內層回覆容器（外層 data-transcript-key 不比對）；
+  // 這裡要守的是「命中的每個節點都屬於助理回覆、不含使用者訊息」。
+  it("response 對到助理訊息、不對到使用者訊息", () => {
+    const nodes = [...document.querySelectorAll(sel.response)];
+    assert.ok(nodes.length >= 1, "至少對到一個節點");
+    for (const n of nodes) {
+      assert.match(n.textContent, /墨水日記/);
+      assert.doesNotMatch(n.textContent, /你好/);
+    }
+  });
+
+  // 2026-12-23 同站再測：助理訊息的 key 變成 "assistant-item"（前一天是 "assistant-message-0"），
+  // 兩次都穩定存在的是內層的 data-chatgpt-assistant-response。
+  it("助理 key 改成 assistant-item 時 response 仍對得到", () => {
+    const d = new JSDOM(`
+      <div data-transcript-key="user-message-1x4ldl1-0"><div>問題</div></div>
+      <div data-transcript-key="assistant-item" data-turn-response="answer">
+        <div data-chatgpt-assistant-response="" data-final-response=""><p>回覆內容</p></div>
+      </div>`).window.document;
+    const nodes = [...d.querySelectorAll(sel.response)];
+    assert.ok(nodes.length >= 1, "至少對到一個節點");
+    assert.ok(nodes.every((n) => /回覆內容/.test(n.textContent) && !/問題/.test(n.textContent)));
+  });
+
+  // 獨立審查 12-23：外層 key 也命中時，outermost() 會留外層，外層裡其他非回覆的文字會一起寫進日記。
+  it("response 只對到內層回覆容器，不對到外層 transcript 項目", () => {
+    const d = new JSDOM(`
+      <div data-transcript-key="assistant-item" data-turn-response="answer">
+        <div class="其他非回覆內容">推理摘要</div>
+        <div data-chatgpt-assistant-response="" data-final-response=""><p>回覆內容</p></div>
+      </div>`).window.document;
+    const nodes = [...d.querySelectorAll(sel.response)];
+    assert.strictEqual(nodes.length, 1);
+    assert.ok(nodes[0].hasAttribute("data-chatgpt-assistant-response"), "命中的應是內層回覆容器");
+  });
+
+  it("userMsg 對到使用者訊息、不對到助理訊息", () => {
+    const nodes = [...document.querySelectorAll(sel.userMsg)];
+    assert.strictEqual(nodes.length, 1);
+    assert.match(nodes[0].textContent, /你好/);
+    assert.doesNotMatch(nodes[0].textContent, /墨水日記/);
+  });
+});
+
+describe("chatgpt.isPendingConversationPath（首訊後的暫時路徑）", () => {
+  const f = chatgptPlatform.isPendingConversationPath;
+  it("實測暫時路徑（%3A 編碼）→ true", () => {
+    assert.strictEqual(f("/c/local-chatgpt%3A0c69fbca-43c6-425f-ac53-bccb56e88951"), true);
+  });
+  it("未編碼冒號 → true", () => {
+    assert.strictEqual(f("/c/local-chatgpt:0c69fbca-43c6-425f-ac53-bccb56e88951"), true);
+  });
+  it("正式對話路徑 → false（不能把正式對話當暫時路徑）", () => {
+    assert.strictEqual(f("/c/6b2a7ccd-7260-83ec-83b7-8bd8d98cef60"), false);
+  });
+  it("首頁與其他路徑 → false", () => {
+    assert.strictEqual(f("/"), false);
+    assert.strictEqual(f("/c/local-chatgpt%3A"), false);
+  });
+});
+
+// 中文介面的停止鍵：chatgpt.com 實測 aria-label「停止」、無 data-testid；gemini 實測「停止回覆」；
+// claude.ai 實測 data-testid="chat-input-stop"。對不到 → 偵測不到串流、回覆提早收尾或逾時。
+describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
+  const { JSDOM } = require("jsdom");
+  const doc = (html) => new JSDOM(html).window.document;
+  for (const [p, label] of [[chatgptPlatform, "停止"], [geminiPlatform, "停止回覆"]]) {
+    it(`${p.id}：aria-label="${label}" 的按鈕 → 對得到`, () => {
+      assert.ok(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn));
+    });
+  }
+  it('claude：data-testid="chat-input-stop" → 對得到', () => {
+    assert.ok(doc('<button data-testid="chat-input-stop"></button>').querySelector(claudePlatform.selectors.stopBtn));
+  });
+  // 獨立審查 12-23：claude 中文字樣未實機確認，不用子字串比對；常駐的「停止錄音」不得被當成串流中。
+  // chatgpt、gemini 的中文字樣有實測，比對整個字串，同樣不收其他「停止…」按鈕。
+  for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+    it(`${p.id}：aria-label 含「停止」的其他按鈕 → 對不到`, () => {
+      for (const label of ["停止錄音", "停止朗讀", "停止聽寫"]) {
+        assert.equal(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn), null, label);
+      }
+    });
+  }
+  it("一般按鈕（送出）→ 對不到", () => {
+    for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+      assert.equal(doc('<button aria-label="傳送"></button>').querySelector(p.selectors.stopBtn), null, p.id);
+    }
+  });
+});
+
+// claude.ai 2026-12-23 實測：回覆元素內含訊息工具列（data-testid="message-actions"，role=toolbar），
+// 裡面的 <time> 會印出「just now」「4 hours ago」，沒濾掉就會跟著寫進日記回覆尾端。
+describe("claude noise 濾掉回覆內的訊息工具列與時間戳", () => {
+  const { JSDOM } = require("jsdom");
+  it("剔除 noise 後只剩回覆正文", () => {
+    const d = new JSDOM(`
+      <div data-testid="assistant-message">
+        <h3 class="sr-only">Claude responded: 回覆正文</h3>
+        <div><p>回覆正文</p></div>
+        <div class="cds-message-actions-outset">
+          <div data-testid="message-actions" role="toolbar" aria-label="Message actions">
+            <time datetime="2026-12-22T17:48:03.301Z"><span aria-hidden="true">just now</span></time>
+          </div>
+        </div>
+      </div>`).window.document;
+    const node = d.querySelector(claudePlatform.selectors.response);
+    node.querySelectorAll(claudePlatform.selectors.noise).forEach((e) => e.remove());
+    assert.strictEqual(node.textContent.replace(/\s+/g, ""), "回覆正文");
+  });
+});
+
+// claude.ai 2026-12-23 實測：開了延伸思考或工具時，回覆元素開頭有一塊 data-testid="TurnStatus"
+// （例：「Working out the solstice date in Taipei time.」），沒濾掉就會被當成日記回覆的第一段。
+describe("claude noise 濾掉回覆開頭的思考／工具狀態列", () => {
+  const { JSDOM } = require("jsdom");
+  it("剔除 TurnStatus 後只剩回覆正文", () => {
+    const d = new JSDOM(`
+      <div data-testid="assistant-message">
+        <div class="flex min-w-0 flex-col gap-5">
+          <div data-testid="TurnStatus" class="group/status">
+            <div class="cds-row-line"><span class="cds-row-label"><span class="cds-row-truncate text-secondary">Working out the solstice date in Taipei time.</span></span></div>
+          </div>
+          <div><div class="cjk-punctuation-text"><p>回覆正文</p></div></div>
+        </div>
+      </div>`).window.document;
+    const node = d.querySelector(claudePlatform.selectors.response);
+    node.querySelectorAll(claudePlatform.selectors.noise).forEach((e) => e.remove());
+    assert.strictEqual(node.textContent.replace(/\s+/g, ""), "回覆正文");
+  });
+});
