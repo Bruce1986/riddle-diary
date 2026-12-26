@@ -542,7 +542,11 @@
     overlay.classList.remove("rd-hist-open");
     const feed = overlay.querySelector("#rd-feed");
     if (feed) feed.innerHTML = "";
-    reloadTimer = setTimeout(startIntro, 500); // 給 AI 平台換上新對話內容的時間
+    const seq = resetSeq;
+    reloadTimer = setTimeout(() => {
+      checkUrl(); // 這段時間又換了頁、網址監看還沒輪到：交給它重來
+      if (seq === resetSeq) startIntro();
+    }, 500); // 給 AI 平台換上新對話內容的時間
     watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測
   }
 
@@ -753,6 +757,7 @@
         renderExisting(nodes);
         if (pen) pen.focus();
         trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
+        if (trackStreamingTimer) return; // 那時才算鋪好
       } else if (inConvo) {
         // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
         // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
@@ -806,9 +811,11 @@
     // 故每拍先比對路徑，一旦不同就自我取消、不渲染，交由換頁處理流程重鋪新對話。
     const trackedPath = location.pathname;
     trackStreamingTimer = setInterval(() => {
-      if (!extValid() || !overlay || overlay.classList.contains("rd-hidden") || location.pathname !== trackedPath) {
+      const valid = extValid();
+      if (!valid || !overlay || overlay.classList.contains("rd-hidden") || location.pathname !== trackedPath) {
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
+        if (!valid) introReady(); // 不會再有人來重鋪，等待中的訊息直接送
         return;
       }
       const streaming = !!document.querySelector(SELECTORS.stopBtn);
@@ -818,6 +825,7 @@
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
         renderExisting(messageNodes());
+        introReady();
       }
     }, 400);
   }
@@ -940,10 +948,7 @@
     const batch = Math.max(1, Math.ceil(spans.length / 120));
     let i = 0;
     (function reveal() {
-      if (!line.isConnected) { // 畫面被重鋪、這一行已不在 → 停止動畫；回合是否還算數由 done 自己判斷
-        if (done) done();
-        return;
-      }
+      if (!line.isConnected) return; // 節點已被移除（如換頁清空 feed）→ 停止，避免孤兒計時器
       if (i < spans.length) {
         for (let n = 0; n < batch && i < spans.length; n++, i++) {
           spans[i].style.opacity = 1;
@@ -1157,9 +1162,8 @@
 
     const timer = setInterval(() => {
       if (!extValid()) {
-        clearInterval(timer);
-        if (timer === activeResponseTimer) activeResponseTimer = null;
-        return;
+        unqueue(); // 等不到回覆也就不知道何時能送下一則：還給使用者
+        return finish(timer, waiting, t("stale_tab"));
       }
       ticks++;
       const streaming = !!document.querySelector(SELECTORS.stopBtn);

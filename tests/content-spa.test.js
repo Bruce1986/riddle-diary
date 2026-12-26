@@ -973,6 +973,45 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
+  for (const reopen of [false, true]) {
+    it(`擴充更新後沒重整的分頁${reopen ? "，闔上再翻回後" : ""}連寫兩句：第一句送出並提示重新整理，第二句留在輸入框`, () => {
+      const { h } = slowSwapPlatform({ swapAfter: 0 });
+      h.clock.tick(2110);
+      h.win.chrome.runtime.id = undefined;
+      if (reopen) {
+        h.click(h.doc.getElementById("rd-close"));
+        h.clock.tick(1000);
+        h.click(h.reopenBtn());
+      }
+      h.clock.tick(1000);
+      h.type("第一句");
+      h.type("第二句");
+      h.clock.tick(20000);
+      assert.deepEqual(h.insertedTexts(), ["第一句"]);
+      assert.deepEqual(h.feedTexts().slice(-2), ["第一句", zh.stale_tab]);
+      assert.strictEqual(h.pen().value, "第二句");
+      assert.strictEqual(h.pen().placeholder, zh.pen_placeholder);
+      h.type("第三句");
+      assert.deepEqual(h.insertedTexts(), ["第一句", "第三句"]);
+      h.cleanup();
+    });
+  }
+
+  it("進對話後半秒內寫完、又回新對話頁（重鋪比網址監看先輪到）：文字放回輸入框", () => {
+    for (let at = 500; at < 1200; at += 50) {
+      const { h, go } = slowSwapPlatform({ swapAfter: 0 });
+      h.clock.tick(2110);
+      go("/chat/b", "b");
+      h.clock.tick(at);
+      h.type("寫給 b 的");
+      go("/new", "new");
+      h.clock.tick(20000);
+      const sent = h.insertedTexts().includes("寫給 b 的");
+      assert.ok(sent || h.pen().value === "寫給 b 的", `${at}ms`);
+      h.cleanup();
+    }
+  });
+
   it("輸入框高度要算進框線（少了就一直有捲軸），送出後縮回一行", () => {
     const { h } = slowSwapPlatform({ swapAfter: 0 });
     const lines = () => 30 * h.pen().value.split("\n").length;
@@ -1404,6 +1443,64 @@ describe("送出與回應", () => {
     h.page.removeStopBtn(); // 串流結束
     h.clock.tick(400 * 6); // stable >= 3 → 重渲染
     assert.ok(feedIncludes(h, "部分之後補完的完整內容"), "串流結束後應重渲染為最終內容");
+    h.cleanup();
+  });
+
+  // 平台還在生成上一則時就寫：等它寫完、重鋪好才送。先送的話，按不到送出鍵、或同一則回覆寫兩次。
+  for (const canSend of [false, true]) {
+    it(`回覆還在生成時闔上再翻回、接著寫一句（生成中${canSend ? "可以" : "不能"}送出）：等生成完才送，回覆只出現一次`, () => {
+      let send;
+      const h = createHarness({
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addUserMsg("問");
+          send = page.addSendBtn();
+          send.disabled = !canSend;
+          send.addEventListener("click", () => {
+            page.addUserMsg("追問");
+            page.addStopBtn();
+            win.setTimeout(() => {
+              page.addResponse("追答");
+              page.removeStopBtn();
+            }, 2000);
+          });
+          page.addStopBtn();
+          win.setTimeout(() => {
+            page.addResponse("答");
+            page.removeStopBtn();
+            send.disabled = false;
+          }, 6000);
+        },
+      });
+      h.clock.tick(2000);
+      h.click(h.doc.getElementById("rd-close"));
+      h.clock.tick(1000);
+      h.click(h.reopenBtn());
+      h.clock.tick(1500);
+      h.type("追問");
+      h.clock.tick(1000);
+      assert.deepEqual(h.insertedTexts(), []);
+      h.clock.tick(30000);
+      assert.deepEqual(h.feedTexts(), ["問", "答", "追問", "追答"]);
+      assert.strictEqual(h.pen().placeholder, zh.pen_placeholder);
+      h.cleanup();
+    });
+  }
+
+  it("回覆還在生成時寫了一句、擴充這時更新：仍送出", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addUserMsg("問");
+        page.addStopBtn();
+      },
+    });
+    h.clock.tick(1000);
+    h.type("追問");
+    h.win.chrome.runtime.id = undefined;
+    h.clock.tick(3000);
+    assert.deepEqual(h.insertedTexts(), ["追問"]);
     h.cleanup();
   });
 

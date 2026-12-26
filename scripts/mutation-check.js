@@ -152,11 +152,6 @@ const MUTATIONS = [
     replace: "",
   },
   {
-    name: "畫面重鋪蓋掉浮現中的回覆後不收尾（之後的訊息全部卡住）",
-    find: "        if (done) done();\n        return;\n      }",
-    replace: "        return;\n      }",
-  },
-  {
     name: "剛離開對話頁按 Enter 仍送出（之後進別的對話時日記停在舊內容）",
     find: "if (text && (hidden || noEditor)) {",
     replace: "if (text && noEditor) {",
@@ -399,6 +394,36 @@ const MUTATIONS = [
     name: "擴充失效後停在等待狀態（寫的訊息無聲消失）",
     find: "        return introReady();\n      }\n      const seq",
     replace: "        return;\n      }\n      const seq",
+  },
+  {
+    name: "重鋪前不檢查網址（剛寫的訊息在新對話頁被丟掉）",
+    find: "      checkUrl(); // 這段時間又換了頁、網址監看還沒輪到：交給它重來\n",
+    replace: "",
+  },
+  {
+    name: "平台還在生成就送出下一句（送不出去，或同一則回覆寫兩次）",
+    find: "        if (trackStreamingTimer) return; // 那時才算鋪好\n",
+    replace: "",
+  },
+  {
+    name: "生成完重鋪後不送出等待中的訊息",
+    find: "        renderExisting(messageNodes());\n        introReady();\n",
+    replace: "        renderExisting(messageNodes());\n",
+  },
+  {
+    name: "追蹤生成時擴充失效，等待中的訊息卡住",
+    find: "        if (!valid) introReady(); // 不會再有人來重鋪，等待中的訊息直接送\n",
+    replace: "",
+  },
+  {
+    name: "等回覆時擴充失效，回合不收尾（之後的訊息無聲消失）",
+    find: "        unqueue(); // 等不到回覆也就不知道何時能送下一則：還給使用者\n        return finish(timer, waiting, t(\"stale_tab\"));\n",
+    replace: "        clearInterval(timer);\n        return;\n",
+  },
+  {
+    name: "擴充失效後排隊的訊息照送（上一則還沒回完）",
+    find: "        unqueue(); // 等不到回覆也就不知道何時能送下一則：還給使用者\n",
+    replace: "",
   },
   {
     name: "日記重新顯示時不補算輸入框高度",
