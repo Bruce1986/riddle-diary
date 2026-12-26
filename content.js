@@ -961,6 +961,8 @@
 
   // ── 送出 + 接收 ─────────────────────────────────────────────────
   function submit(raw) {
+    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
+    if (overlay.classList.contains("rd-hidden")) return; // 剛離開對話頁、日記已收起：不送，文字留在輸入框
     const pen = overlay.querySelector("#rd-pen");
     const text = (raw || "").trim();
     // 先驗證底層編輯器存在再清空輸入框：頁面異常時保留使用者辛苦打的字，不被吞掉。
@@ -971,7 +973,6 @@
     pen.value = "";
     pen.style.height = "auto";
     if (!text) return;
-    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
     if (busy) {
       queued.push(text);
       return;

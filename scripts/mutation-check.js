@@ -157,6 +157,16 @@ const MUTATIONS = [
     replace: "        return;\n      }",
   },
   {
+    name: "剛離開對話頁按 Enter 仍送出（之後進別的對話時日記停在舊內容）",
+    find: "    if (overlay.classList.contains(\"rd-hidden\")) return; // 剛離開對話頁、日記已收起：不送，文字留在輸入框\n",
+    replace: "",
+  },
+  {
+    name: "同一個對話只換 query 也算切走（剛寫的訊息漏送）",
+    find: "if (location.pathname !== oldPath && (pickedFromHistory",
+    replace: "if ((pickedFromHistory",
+  },
+  {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
     find: "    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n    if (!onOverlayPath()) {",
     replace: "      if (false) {",

@@ -507,6 +507,35 @@ describe("SPA 換頁", () => {
     }
   });
 
+  for (const wait of [100, 300, 500]) {
+    it(`剛離開對話頁 ${wait}ms 就按 Enter：文字留在輸入框、不送出，之後進別的對話照常鋪上`, () => {
+      let sent = 0;
+      const h = createHarness({
+        url: "https://claude.ai/chat/a",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn().addEventListener("click", () => sent++);
+          page.addUserMsg("a 問");
+          page.addResponse("a 答");
+        },
+      });
+      h.clock.tick(2110);
+      h.nav("/settings");
+      h.clock.tick(wait);
+      h.type("寫到一半");
+      h.clock.tick(1500);
+      assert.strictEqual(sent, 0);
+      assert.strictEqual(h.pen().value, "寫到一半");
+      h.nav("/chat/b");
+      h.page.clearMessages();
+      h.page.addUserMsg("b 問");
+      h.page.addResponse("b 答");
+      h.clock.tick(2500);
+      assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+      h.cleanup();
+    });
+  }
+
   for (const how of ["闔上再翻回", "去 /settings 再回來", "停用再啟用"]) {
     it(`首訊途中點別的對話但平台沒換頁，成為正式對話後${how}：立刻鋪回，不必等到過期`, () => {
       const h = createHarness({
@@ -546,7 +575,11 @@ describe("SPA 換頁", () => {
     });
   }
 
-  for (const { from, to } of [{ from: "/", to: "/new" }, { from: "/new", to: "/chat/draft-1" }]) {
+  for (const { from, to } of [
+    { from: "/", to: "/new" },
+    { from: "/new", to: "/chat/draft-1" },
+    { from: "/chat/test-1", to: "/chat/test-1?x=1" },
+  ]) {
     it(`送出鍵還不能按時平台自己改網址（${from} → ${to}）：訊息仍要送出`, () => {
       let sent = 0;
       let send;
