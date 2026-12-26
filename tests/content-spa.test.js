@@ -958,6 +958,38 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
+  it("擴充更新後沒重整的分頁，闔上再翻回後寫的訊息：照樣送出，不得無聲消失", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.win.chrome.runtime.id = undefined;
+    h.click(h.doc.getElementById("rd-close"));
+    h.clock.tick(1000);
+    h.click(h.reopenBtn());
+    h.clock.tick(1000);
+    h.type("今天的事");
+    h.clock.tick(5000);
+    assert.deepEqual(h.insertedTexts(), ["今天的事"]);
+    assert.ok(h.feedTexts().includes("今天的事"));
+    h.cleanup();
+  });
+
+  it("輸入框高度要算進框線（少了就一直有捲軸），送出後縮回一行", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    const lines = () => 30 * h.pen().value.split("\n").length;
+    Object.defineProperties(h.pen(), {
+      scrollHeight: { get: lines },
+      clientHeight: { get: lines },
+      offsetHeight: { get: () => lines() + 1 },
+    });
+    h.clock.tick(2110);
+    h.pen().value = "一\n二";
+    h.pen().dispatchEvent(new h.win.Event("input"));
+    assert.strictEqual(h.pen().style.height, "61px");
+    h.type(h.pen().value);
+    assert.strictEqual(h.pen().style.height, "31px");
+    h.cleanup();
+  });
+
   for (const how of ["切到別的對話", "闔上再翻回"]) {
     it(`${how}時放回好幾句：輸入框跟著長高`, () => {
       const { h, go } = slowSwapPlatform({ swapAfter: 2000 });

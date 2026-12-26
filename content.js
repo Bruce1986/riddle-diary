@@ -401,7 +401,8 @@
   function fitPen() {
     const pen = overlay.querySelector("#rd-pen");
     pen.style.height = "auto";
-    if (pen.scrollHeight) pen.style.height = Math.min(pen.scrollHeight, 120) + "px";
+    const border = pen.offsetHeight - pen.clientHeight; // scrollHeight 不含框線，少算就會一直有捲軸
+    if (pen.scrollHeight) pen.style.height = Math.min(pen.scrollHeight + border, 120) + "px";
   }
 
   // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
@@ -731,7 +732,11 @@
     let tries = 0;
     const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
     introPoll = setInterval(() => {
-      if (!extValid()) { clearInterval(introPoll); introPoll = null; return; } // 孤立腳本自我銷毀
+      if (!extValid()) { // 孤立腳本停止輪詢；但不再等內容鋪好，之後寫的訊息才送得出去
+        clearInterval(introPoll);
+        introPoll = null;
+        return introReady();
+      }
       const seq = resetSeq;
       checkUrl(); // 剛換頁、網址監看還沒輪到：交給它重來，別把舊畫面當成新對話鋪上去
       if (seq !== resetSeq) return;

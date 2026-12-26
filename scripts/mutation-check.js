@@ -386,6 +386,21 @@ const MUTATIONS = [
     replace: "      pen.value = queued.concat(pen.value || []).join(\"\\n\");\n",
   },
   {
+    name: "送出後輸入框不縮回",
+    find: "    fitPen();\n    if (!text) return;\n",
+    replace: "    if (!text) return;\n",
+  },
+  {
+    name: "輸入框高度沒算框線（一直有捲軸）",
+    find: "pen.scrollHeight + border",
+    replace: "pen.scrollHeight",
+  },
+  {
+    name: "擴充失效後停在等待狀態（寫的訊息無聲消失）",
+    find: "        return introReady();\n      }\n      const seq",
+    replace: "        return;\n      }\n      const seq",
+  },
+  {
     name: "日記重新顯示時不補算輸入框高度",
     find: "  function startIntro() {\n    fitPen();\n",
     replace: "  function startIntro() {\n",
