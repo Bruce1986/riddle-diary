@@ -27,8 +27,8 @@ const MUTATIONS = [
     replace: "      bootComplete = true;",
   },
   {
-    name: "busy 首訊轉址保護失效（X1：第一則回應被重置）",
-    find: "if (becameConvo && busy) return;",
+    name: "回合中的首訊轉址保護失效（X1：第一則回應被重置）",
+    find: "if (becameConvo && phase === \"turn\") return;",
     replace: "",
   },
   {
@@ -133,7 +133,7 @@ const MUTATIONS = [
   },
   {
     name: "回合收尾前沒先檢查網址（監看還沒輪到時把排隊訊息送進別的對話）",
-    find: "      checkUrl(); // 要在 busy 清掉之前：首訊轉址靠 busy 認出是同一回合，否則排隊的訊息會被清掉\n",
+    find: "      checkUrl(); // 要在 settle 之前：首訊轉址靠 phase 認出是同一回合，否則排隊的訊息會被清掉\n",
     replace: "",
   },
   {
@@ -177,9 +177,9 @@ const MUTATIONS = [
     replace: "const becameConvo = intoConvo",
   },
   {
-    name: "回合收尾先清 busy 才檢查網址（首訊轉址時排隊訊息遺失）",
-    find: "      checkUrl(); // 要在 busy 清掉之前",
-    replace: "      busy = false;\n      checkUrl(); // 要在 busy 清掉之前",
+    name: "回合收尾先回到可以送的狀態才檢查網址（首訊轉址時排隊訊息遺失）",
+    find: "      checkUrl(); // 要在 settle 之前",
+    replace: "      phase = \"idle\";\n      checkUrl(); // 要在 settle 之前",
   },
   {
     name: "鋪上對話後節點不改記成目前路徑（平台沿用節點時翻回要白等到過期）",
@@ -223,13 +223,13 @@ const MUTATIONS = [
   },
   {
     name: "內容還沒鋪好就把訊息送出（送進上一個對話的輸入框）",
-    find: "    if (busy || introPending) {\n",
-    replace: "    if (busy) {\n",
+    find: "    if (phase !== \"idle\") {\n",
+    replace: "    if (phase === \"turn\") {\n",
   },
   {
     name: "新對話頁不等舊畫面換掉就送",
-    find: "      if (!messageNodes().some(isLeftoverNode)) return introReady();\n",
-    replace: "      return introReady();\n",
+    find: "      if (!messageNodes().some(isLeftoverNode)) return settle();\n",
+    replace: "      return settle();\n",
   },
   {
     name: "內容輪詢不先檢查網址（寫給前一個對話的訊息送進下一個）",
@@ -243,13 +243,13 @@ const MUTATIONS = [
   },
   {
     name: "還沒送出就切到別的對話，訊息跟著送過去",
-    find: "    const unsent = introPending && samePlace ? queued.splice(0) : [];\n",
-    replace: "    const unsent = introPending ? queued.splice(0) : [];\n",
+    find: "    const unsent = phase === \"loading\" && samePlace ? queued.splice(0) : [];\n",
+    replace: "    const unsent = phase === \"loading\" ? queued.splice(0) : [];\n",
   },
   {
     name: "留著要送的訊息又放回輸入框（同一句變兩份）",
-    find: "introPending && samePlace ? queued.splice(0) : [];",
-    replace: "introPending && samePlace ? queued.slice() : [];",
+    find: "&& samePlace ? queued.splice(0) : [];",
+    replace: "&& samePlace ? queued.slice() : [];",
   },
   {
     name: "內容鋪好前寫的訊息，闔上或切走時無聲消失",
@@ -272,13 +272,13 @@ const MUTATIONS = [
     replace: "    rememberNodes(onOverlayPath() ? messageNodes() : [], true);",
   },
   {
-    name: "重置後仍當成還在鋪內容",
-    find: "    introPending = false;\n    if (queued",
+    name: "鋪好或收尾後仍當成不能送",
+    find: "    phase = \"idle\";\n    if (queued",
     replace: "    if (queued",
   },
   {
-    name: "鋪好後不送出等待中的訊息",
-    find: "    if (queued.length) startTurn(queued.shift());\n",
+    name: "鋪好或收尾後不送出排隊的訊息",
+    find: "    if (queued.length) return startTurn(queued.shift());\n",
     replace: "",
   },
   {
@@ -354,8 +354,13 @@ const MUTATIONS = [
     replace: "    }",
   },
   {
-    name: "startTurn 失敗不重置 busy/佇列",
-    find: "      busy = false;\n      unqueue();\n",
+    name: "放棄等待後停在不能送的狀態（之後寫的永遠送不出去）",
+    find: "  function giveBack() {\n    phase = \"idle\";\n",
+    replace: "  function giveBack() {\n",
+  },
+  {
+    name: "送出失敗後停在回合中",
+    find: "      giveBack(); // 送出失敗：排隊的也不再送\n",
     replace: "",
   },
   {
@@ -372,8 +377,8 @@ const MUTATIONS = [
   },
   {
     name: "送出失敗時排隊的訊息無聲消失",
-    find: "      busy = false;\n      unqueue();\n",
-    replace: "      busy = false;\n      queued.length = 0;\n",
+    find: "      giveBack(); // 送出失敗：排隊的也不再送\n",
+    replace: "      phase = \"idle\";\n      queued.length = 0;\n",
   },
   {
     name: "放回好幾句後輸入框不長高",
@@ -407,7 +412,7 @@ const MUTATIONS = [
   },
   {
     name: "生成完重鋪後不送出等待中的訊息",
-    find: "        renderExisting(messageNodes());\n        introReady();\n",
+    find: "        renderExisting(messageNodes());\n        settle();\n",
     replace: "        renderExisting(messageNodes());\n",
   },
   {
@@ -417,8 +422,8 @@ const MUTATIONS = [
   },
   {
     name: "擴充失效時照送等待中的訊息（可能已經換頁）",
-    find: "    introPending = false;\n    unqueue();\n    ink(t(\"stale_tab\")",
-    replace: "    introReady();\n    ink(t(\"stale_tab\")",
+    find: "    giveBack();\n    ink(t(\"stale_tab\")",
+    replace: "    settle();\n    ink(t(\"stale_tab\")",
   },
   {
     name: "追蹤生成時路徑一變就不再追（馬上切回來會永遠等待）",
@@ -492,7 +497,7 @@ const MUTATIONS = [
   },
   {
     name: "finish 不搶回焦點（輸入打進底層編輯器）",
-    find: "        // sendToClaude 期間焦點被移到底層編輯器；回完後搶回日記輸入框，\n        // 否則使用者後續輸入會打進隱藏的底層編輯器，且 Enter 可能誤送。\n        pen.focus();",
+    find: "      if (pen && phase === \"idle\") pen.focus();\n",
     replace: "",
   },
   {

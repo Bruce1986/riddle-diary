@@ -112,8 +112,15 @@
   let bootComplete = false; // boot() 完成後設為 true；防止 storage.onChanged 在初始化前觸發重渲染
   let state = { enabled: true, persona: true };
   let personaSent = false; // 每次載入只在第一則訊息前置人設
-  let busy = false;
-  const queued = []; // busy 時按 Enter 的訊息佇列，本回合結束後依序送出
+  // 日記現在能不能送訊息：
+  //   "idle"    可以，寫了就送。
+  //   "loading" 換頁後，目的地的內容還沒鋪好（或平台還在生成上一則）。眼前的輸入框、送出鍵、訊息
+  //             可能還是上一個對話的。
+  //   "turn"    一則訊息已送出，正在等回覆、寫回覆。
+  // 不是 "idle" 時寫的訊息先排進 queued。離開這兩種狀態只有兩條路：settle()（送下一則）、
+  // giveBack()（不送了，文字放回輸入框）。停掉計時器卻沒走其中一條，之後寫的就永遠送不出去。
+  let phase = "idle";
+  const queued = [];
   let overlay = null;
   let fontsInjected = false;
   // 進行中的計時器（換頁時需清除，避免舊對話的回應/輪詢寫進新對話）
@@ -132,9 +139,6 @@
   let historyTarget = null;
   // 兩個只增不減的序號，讓非同步的後續步驟認得「自己那一回合已經不算數」：
   let resetSeq = 0; // 每次 resetState（換頁、闔上、停用）→ 不再收尾、不送排隊的訊息
-  // 換頁後到目的地的內容鋪好之前為 true。這段空檔裡眼前的輸入框、送出鍵、訊息可能還是上一個對話的，
-  // 所以寫下的訊息先排進 queued，鋪好（introReady）才送。
-  let introPending = false;
   let leftSeq = 0; // 只在切到別的對話、或離開對話頁時 → 不再按送出鍵（闔上日記時，已經寫進平台輸入框的訊息仍要送出）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
@@ -225,7 +229,7 @@
         // pen placeholder 需單獨更新（因為它不是 textContent，而是 placeholder 屬性）
         const pen = overlay && overlay.querySelector("#rd-pen");
         if (pen) {
-          pen.placeholder = busy ? t("pen_placeholder_busy") : t("pen_placeholder");
+          pen.placeholder = phase === "turn" || queued.length ? t("pen_placeholder_busy") : t("pen_placeholder");
         }
       }
     });
@@ -380,8 +384,20 @@
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
     // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。
     resetSeq++;
-    busy = false;
-    introPending = false;
+    giveBack();
+  }
+
+  // 可以送下一則了：有排隊的就送
+  function settle() {
+    phase = "idle";
+    if (queued.length) return startTurn(queued.shift());
+    const pen = overlay && overlay.querySelector("#rd-pen");
+    if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 等不到、或不該再送了
+  function giveBack() {
+    phase = "idle";
     unqueue();
   }
 
@@ -398,8 +414,7 @@
 
   // 擴充更新後沒重新整理的分頁：不知道換頁了沒、也收不到回覆，等著送的訊息還給使用者
   function warnStaleTab() {
-    introPending = false;
-    unqueue();
+    giveBack();
     ink(t("stale_tab"), "rd-diary");
   }
 
@@ -529,9 +544,9 @@
       overlay.classList.remove("rd-hidden");
       updateReopenVisibility();
     }
-    // 轉址時若正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
+    // 轉址時若正在一個回合裡（第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
     // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
-    if (becameConvo && busy) return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
+    if (becameConvo && phase === "turn") return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
     // 平台自己在成為對話之前改網址（例如 / → /new）不算切走，剛寫的訊息仍要送出
     if (location.pathname !== oldPath && (pickedFromHistory || !wasNonConvo)) leftSeq++;
     // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
@@ -540,10 +555,10 @@
     urlWatchId = null;
     // 還沒送出的訊息：同一頁只改參數、或平台又改一次新對話頁的網址（例如 / → /new）時留著，換到別的對話就不送（resetState 放回輸入框）
     const samePlace = location.pathname === oldPath || (wasNonConvo && !intoConvo);
-    const unsent = introPending && samePlace ? queued.splice(0) : [];
+    const unsent = phase === "loading" && samePlace ? queued.splice(0) : [];
     resetState();
     queued.push(...unsent);
-    introPending = true;
+    phase = "loading";
     personaSent = false; // 新對話要重新前置人設
     overlay.classList.remove("rd-hist-open");
     const feed = overlay.querySelector("#rd-feed");
@@ -732,12 +747,12 @@
     if (overlay.querySelector("#rd-cover")) return;
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
-    introPending = true;
+    phase = "loading";
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白
     const inConvo = PLATFORM.isExistingConversationPath(location.pathname);
     if (!inConvo) {
       showIntroLine(pen);
-      if (!messageNodes().some(isLeftoverNode)) return introReady();
+      if (!messageNodes().some(isLeftoverNode)) return settle();
     }
     let tries = 0;
     const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
@@ -769,14 +784,8 @@
         // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
         ink(t("load_fail"), "rd-diary");
       }
-      introReady();
+      settle(); // 目的地鋪好了
     }, 300);
-  }
-
-  // 目的地鋪好了：把等待期間寫下的訊息依序送出
-  function introReady() {
-    introPending = false;
-    if (queued.length) startTurn(queued.shift());
   }
 
   function showIntroLine(pen) {
@@ -831,7 +840,7 @@
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
         renderExisting(messageNodes());
-        introReady();
+        settle();
       }
     }, 400);
   }
@@ -1057,7 +1066,7 @@
     }
     fitPen();
     if (!text) return;
-    if (busy || introPending) {
+    if (phase !== "idle") {
       queued.push(text);
       pen.placeholder = t("pen_placeholder_busy");
       return;
@@ -1066,7 +1075,7 @@
   }
 
   function startTurn(text) {
-    busy = true;
+    phase = "turn";
     const pen = overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder_busy");
     ink(text, "rd-me");
@@ -1083,9 +1092,7 @@
       if (withPersona) personaSent = true;
       watchResponse(baseline, prev);
     } else {
-      // 送出失敗：重置 busy、不再送排隊的訊息（否則會永遠卡住），還原提示
-      busy = false;
-      unqueue();
+      giveBack(); // 送出失敗：排隊的也不再送
     }
   }
 
@@ -1098,8 +1105,8 @@
     const ed = document.querySelector(SELECTORS.editor);
     if (!ed) {
       ink(t("no_editor"), "rd-diary");
-      // busy／佇列的重置一律交給呼叫端 startTurn 同步處理，避免「非同步 callback 設 busy」
-      // 與「同步設 busy」互相競態（例如失敗 callback 晚一步把新一輪的 busy 清掉）。
+      // 狀態與佇列一律交給呼叫端 startTurn 同步處理，避免失敗 callback 晚一步，
+      // 把新一輪的狀態清掉。
       return false;
     }
     ed.focus();
@@ -1121,7 +1128,7 @@
     if (!inserted) {
       // execCommand 失敗時不派發合成 beforeinput：ProseMirror 類編輯器靠 DOM 變動觀察器
       // 取得輸入，合成事件不會觸發瀏覽器的預設插入，文字其實寫不進去，只會拖到
-      // watchResponse 逾時才解鎖。直接提示並回傳 false，由呼叫端立即重置 busy／佇列。
+      // watchResponse 逾時才解鎖。直接提示並回傳 false，由呼叫端立即放棄本回合。
       ink(t("insert_fail"), "rd-diary");
       return false;
     }
@@ -1209,17 +1216,13 @@
     if (waiting) waiting.remove();
     const seq = resetSeq;
     const after = () => {
-      checkUrl(); // 要在 busy 清掉之前：首訊轉址靠 busy 認出是同一回合，否則排隊的訊息會被清掉
+      checkUrl(); // 要在 settle 之前：首訊轉址靠 phase 認出是同一回合，否則排隊的訊息會被清掉
       if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
-      busy = false;
-      if (queued.length) return startTurn(queued.shift());
+      settle();
       const pen = overlay && overlay.querySelector("#rd-pen");
-      if (pen) {
-        pen.placeholder = t("pen_placeholder");
-        // sendToClaude 期間焦點被移到底層編輯器；回完後搶回日記輸入框，
-        // 否則使用者後續輸入會打進隱藏的底層編輯器，且 Enter 可能誤送。
-        pen.focus();
-      }
+      // sendToClaude 期間焦點被移到底層編輯器；回完後搶回日記輸入框，
+      // 否則使用者後續輸入會打進隱藏的底層編輯器，且 Enter 可能誤送。
+      if (pen && phase === "idle") pen.focus();
     };
     ink(text || t("no_echo"), "rd-diary", after);
   }
