@@ -542,6 +542,8 @@ describe("SPA 換頁", () => {
           page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
             e.preventDefault();
             h.nav("/chat/old");
+            page.clearMessages();
+            page.addUserMsg("舊問");
           });
         },
       });
@@ -672,6 +674,7 @@ describe("SPA 換頁", () => {
           send = page.addSendBtn();
           send.disabled = true;
           send.addEventListener("click", () => sent++);
+          if (from.startsWith("/chat/")) page.addUserMsg("先前寫的");
         },
       });
       h.clock.tick(3000);
@@ -770,6 +773,218 @@ describe("SPA 換頁", () => {
     assert.ok(h.isHidden(), "非 overlay 路由點翻回不得重現 overlay");
     h.cleanup();
   });
+});
+
+// 平台常見的順序是先換網址、過一陣子才換掉畫面。這段空檔裡眼前的輸入框、送出鍵、訊息都還是上一個對話的。
+describe("換頁後、目的地的內容還沒鋪好", () => {
+  // 目的地要等 swapAfter 毫秒才換上；回傳各送出鍵是在哪個對話的畫面上被按的
+  function slowSwapPlatform({ url = "https://claude.ai/chat/a", swapAfter, replyAfter = 3000 }) {
+    const clicks = [];
+    let mounted;
+    const mount = (win, page, name) => {
+      mounted = name;
+      page.host.innerHTML = "";
+      page.addEditor();
+      page.addSendBtn().addEventListener("click", () => {
+        clicks.push(name);
+        page.addUserMsg(h.insertedTexts().slice(-1)[0]);
+        win.setTimeout(() => mounted === name && page.addResponse("新回覆"), replyAfter);
+      });
+      if (name === "new") return;
+      page.addUserMsg(`${name} 問`);
+      page.addResponse(`${name} 答`);
+    };
+    const h = createHarness({
+      url,
+      beforeLoad: (win, page) => mount(win, page, "a"),
+    });
+    const go = (path, name) => {
+      h.nav(path);
+      h.win.setTimeout(() => mount(h.win, h.page, name), swapAfter);
+    };
+    return { h, go, clicks };
+  }
+
+  for (const busyBefore of [false, true]) {
+    for (const wait of [100, 800, 1500]) {
+      it(`切走 ${wait}ms 後寫訊息、2 秒後才換上目的地（切走前${busyBefore ? "忙碌" : "閒置"}）：等換好才送`, () => {
+        const { h, go, clicks } = slowSwapPlatform({ swapAfter: 2000 });
+        h.clock.tick(2110);
+        if (busyBefore) {
+          h.type("切走前寫的");
+          h.clock.tick(1000);
+        }
+        clicks.length = 0;
+        go("/chat/b", "b");
+        h.clock.tick(wait);
+        h.type("新訊息");
+        h.clock.tick(20000);
+        assert.deepEqual(clicks, ["b"]);
+        assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "新訊息", "新回覆"]);
+        h.cleanup();
+      });
+    }
+  }
+
+  it("切到新對話頁、2 秒後才換上：等換好才送，而且帶人設", () => {
+    const { h, go, clicks } = slowSwapPlatform({ swapAfter: 2000 });
+    h.clock.tick(2110);
+    go("/new", "new");
+    h.clock.tick(100);
+    h.type("新訊息");
+    h.clock.tick(20000);
+    assert.deepEqual(clicks, ["new"]);
+    assert.strictEqual(h.insertedTexts().length, 1);
+    assert.ok(h.insertedTexts()[0].startsWith(claudePlatform.personaLocales.zh_TW));
+    assert.deepEqual(h.feedTexts(), [zh.intro_line, "新訊息", "新回覆"]);
+    h.cleanup();
+  });
+
+  it("還沒送出、平台又自己改一次新對話頁的網址（/ → /new）：訊息仍要送出", () => {
+    const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    go("/", "new");
+    h.clock.tick(100);
+    h.type("新訊息");
+    h.clock.tick(200);
+    h.nav("/new");
+    h.clock.tick(20000);
+    assert.deepEqual(clicks, ["new"]);
+    h.cleanup();
+  });
+
+  it("還沒送出、同一個對話只改了網址參數：訊息仍要送出", () => {
+    const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    go("/chat/b", "b");
+    h.clock.tick(100);
+    h.type("新訊息");
+    h.clock.tick(200);
+    h.nav("/chat/b?x=1");
+    h.clock.tick(20000);
+    assert.deepEqual(clicks, ["b"]);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "新訊息", "新回覆"]);
+    h.cleanup();
+  });
+
+  it("還沒送出就又切到別的對話：訊息不得送過去", () => {
+    const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    go("/new", "new");
+    h.clock.tick(100);
+    h.type("新訊息");
+    h.clock.tick(200);
+    go("/chat/b", "b");
+    h.clock.tick(20000);
+    assert.deepEqual(clicks, []);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.cleanup();
+  });
+
+  it("換頁後馬上寫、回覆又很快出現：同一則回覆不得出現兩次", () => {
+    const { h, go } = slowSwapPlatform({ swapAfter: 0, replyAfter: 250 });
+    h.clock.tick(2110);
+    go("/chat/b", "b");
+    h.clock.tick(100);
+    h.type("新訊息");
+    h.clock.tick(20000);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "新訊息", "新回覆"]);
+    h.cleanup();
+  });
+
+  it("開啟對話後馬上切走（內容輪詢比網址監看先輪到）：不得把前一個對話留在畫面上", () => {
+    const { h, go } = slowSwapPlatform({ swapAfter: 2000 });
+    h.clock.tick(200);
+    go("/chat/b", "b");
+    h.clock.tick(20000);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.cleanup();
+  });
+
+  it("逐字寫上去的回合之後不經歷史面板換頁、晚 2 秒才換上：不得鋪上前一個對話", () => {
+    const { h, go } = slowSwapPlatform({ swapAfter: 2000 });
+    h.clock.tick(2110);
+    h.page.clearMessages(); // 平台重掛載：載入時記過的節點都不在了，只剩新回合的
+    h.type("甲");
+    h.clock.tick(20000);
+    go("/chat/b", "b");
+    h.clock.tick(1500);
+    assert.deepEqual(h.feedTexts(), []);
+    h.clock.tick(10000);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+    h.cleanup();
+  });
+
+  it("對話還在載入時寫了一句、馬上又切走（內容輪詢比網址監看先輪到）：不得寫進下一個對話", () => {
+    for (let at = 50; at <= 1500; at += 50) {
+      const h = createHarness({
+        url: "https://claude.ai/chat/a",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+        },
+      });
+      h.type("寫給 a 的");
+      h.clock.tick(at);
+      h.nav("/chat/b");
+      h.page.addUserMsg("b 問");
+      h.clock.tick(20000);
+      assert.deepEqual(h.insertedTexts(), [], `${at}ms 後切走`);
+      assert.deepEqual(h.feedTexts(), ["b 問"], `${at}ms 後切走`);
+      h.cleanup();
+    }
+  });
+
+  it("首訊轉址時平台自己發假的 popstate：仍是同一回合", () => {
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+      },
+    });
+    h.clock.tick(3000);
+    h.type("第一則");
+    h.type("排隊的追問");
+    h.nav("/chat/n1");
+    h.win.dispatchEvent(new h.win.PopStateEvent("popstate"));
+    h.clock.tick(1400);
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(20000);
+    assert.ok(feedIncludes(h, "第一則回覆"));
+    assert.ok(h.insertedTexts().includes("排隊的追問"));
+    h.cleanup();
+  });
+
+  for (const steps of [["/project/local-abc"], []]) {
+    it(`第一則還在等回覆、按瀏覽器上一頁回到別的對話（起點：${steps[0] || "/new"}）：放棄本回合與排隊訊息`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/chat/old",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+        },
+        patchPlatforms: (platforms) => {
+          platforms.claude.isPendingConversationPath = (p) => /^\/project\/local-/.test(p);
+        },
+      });
+      h.nav("/new");
+      h.clock.tick(5000);
+      h.type("第一則");
+      steps.forEach((p) => h.nav(p));
+      h.clock.tick(1400);
+      h.type("排隊的追問");
+      h.win.history.go(-1 - steps.length);
+      h.clock.tick(10);
+      assert.strictEqual(h.win.location.pathname, "/chat/old", "夾具應真的回到上一頁");
+      h.page.addUserMsg("舊問");
+      h.page.addResponse("舊答");
+      h.clock.tick(20000);
+      assert.ok(!h.insertedTexts().includes("排隊的追問"));
+      assert.deepEqual(h.feedTexts(), ["舊問", "舊答"]);
+      h.cleanup();
+    });
+  }
 });
 
 describe("闔上／翻回 與 staleness 生命週期", () => {

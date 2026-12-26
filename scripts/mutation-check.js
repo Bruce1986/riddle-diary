@@ -93,12 +93,12 @@ const MUTATIONS = [
   },
   {
     name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
-    find: "          rememberNodes(\n            document.querySelectorAll(",
-    replace: "          (() => {})(\n            document.querySelectorAll(",
+    find: "          trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記\n",
+    replace: "",
   },
   {
     name: "點歷史面板時把節點一律記成目前路徑（切走又切回來要白等到過期）",
-    find: "path: known ? known.path : location.pathname,",
+    find: "path: known && known.text === text ? known.path : location.pathname,",
     replace: "path: location.pathname,",
   },
   {
@@ -227,6 +227,61 @@ const MUTATIONS = [
     replace: "",
   },
   {
+    name: "內容還沒鋪好就把訊息送出（送進上一個對話的輸入框）",
+    find: "    if (busy || introPending) {\n",
+    replace: "    if (busy) {\n",
+  },
+  {
+    name: "新對話頁不等舊畫面換掉就送",
+    find: "      if (!messageNodes().some(isLeftoverNode)) return introReady();\n",
+    replace: "      return introReady();\n",
+  },
+  {
+    name: "內容輪詢不先檢查網址（寫給前一個對話的訊息送進下一個）",
+    find: "      checkUrl(); // 剛換頁、網址監看還沒輪到：交給它重來，別把舊畫面當成新對話鋪上去\n",
+    replace: "",
+  },
+  {
+    name: "平台又改一次新對話頁的網址時，丟掉還沒送出的訊息",
+    find: "    queued.push(...unsent);\n",
+    replace: "",
+  },
+  {
+    name: "還沒送出就切到別的對話，訊息跟著送過去",
+    find: "    const unsent = introPending && samePlace ? queued.slice() : [];\n",
+    replace: "    const unsent = introPending ? queued.slice() : [];\n",
+  },
+  {
+    name: "重置後仍當成還在鋪內容",
+    find: "    introPending = false;\n    if (queued",
+    replace: "    if (queued",
+  },
+  {
+    name: "鋪好後不送出等待中的訊息",
+    find: "    if (queued.length) startTurn(queued.shift());\n",
+    replace: "",
+  },
+  {
+    name: "瀏覽器上一頁當成平台轉址（排隊訊息送進別的對話）",
+    find: "    if (e.isTrusted && isConversationPath(location.pathname)) historyTarget = location.pathname;\n",
+    replace: "",
+  },
+  {
+    name: "平台自己發的假 popstate 也當成使用者離開",
+    find: "    if (e.isTrusted && isConversationPath",
+    replace: "    if (isConversationPath",
+  },
+  {
+    name: "輪詢時不記眼前的節點（逐字寫上去的回合換頁後被鋪進別的對話）",
+    find: "      trackVisibleNodes();\n      return;\n",
+    replace: "      return;\n",
+  },
+  {
+    name: "啟動監看時不先記眼前的節點（剛開頁就切走認不得舊畫面）",
+    find: "    trackVisibleNodes(); // 不等第一次輪詢：剛開頁就切走也要認得舊節點\n",
+    replace: "",
+  },
+  {
     name: "hide-on-leave 失效（overlay 蓋死 /settings）",
     find: "    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面\n    if (!onOverlayPath()) {",
     replace: "      if (false) {",
@@ -260,18 +315,18 @@ const MUTATIONS = [
   },
   {
     name: "staleness 檢查失效（換對話鋪錯內容）",
-    find: "        const isStale = Array.from(nodes).some(isLeftoverNode);",
-    replace: "        const isStale = false;",
+    find: "      const isStale = nodes.some(isLeftoverNode);",
+    replace: "      const isStale = false;",
   },
   {
     name: "載入輪詢砍半（慢網路提早收攤）",
-    find: "      const MAX_TRIES = 50;",
-    replace: "      const MAX_TRIES = 24;",
+    find: "    const MAX_TRIES = 50;",
+    replace: "    const MAX_TRIES = 24;",
   },
   {
     name: "載入逾時退回空白開場白（誤導）",
-    find: "          ink(t(\"load_fail\"), \"rd-diary\");",
-    replace: "          showIntroLine(pen);",
+    find: "        ink(t(\"load_fail\"), \"rd-diary\");",
+    replace: "        showIntroLine(pen);",
   },
   {
     name: "insertText 失敗不 fail-fast（回退假成功）",

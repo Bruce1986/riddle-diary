@@ -123,15 +123,18 @@
   let urlWatchId = null; // watchUrlChanges 的輪詢（模組作用域，resetState 可清除）
   let openBookTimer = null; // 開書動畫的計時器：防連點重複 startIntro，resetState 一併清
   let trackStreamingTimer = null; // 載入串流中對話的追蹤輪詢（獨立於 activeResponseTimer，避免互清）
-  // 最近一次渲染或切走時的 DOM 節點實例，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
+  // 眼前各訊息節點屬於哪個對話，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
   // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
   let lastRenderedNodes = new Map();
-  // 使用者最近一次在歷史面板點的別的對話。網址真的變成它，才算離開目前的對話（見 checkUrl）。
+  // 使用者最近一次自己前往的別的對話（在歷史面板點的、或按瀏覽器上一頁／下一頁）。網址真的變成它，才算離開目前的對話（見 checkUrl）。
   // 用完不必清：它是既有對話，之後不可能又是首訊轉址的目的地。
   let historyTarget = null;
   // 兩個只增不減的序號，讓非同步的後續步驟認得「自己那一回合已經不算數」：
   let resetSeq = 0; // 每次 resetState（換頁、闔上、停用）→ 不再收尾、不送排隊的訊息
+  // 換頁後到目的地的內容鋪好之前為 true。這段空檔裡眼前的輸入框、送出鍵、訊息可能還是上一個對話的，
+  // 所以寫下的訊息先排進 queued，鋪好（introReady）才送。
+  let introPending = false;
   let leftSeq = 0; // 只在切到別的對話、或離開對話頁時 → 不再按送出鍵（闔上日記時剛寫的訊息仍要送出）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
@@ -379,23 +382,31 @@
     // 去 /settings 再回來都是同一個路徑，不會被當成舊節點，所以也不必清。
     resetSeq++;
     busy = false;
+    introPending = false;
     queued.length = 0;
     const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
   }
 
   // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
-  // keepPath：節點已經記過就保留原本的路徑（點歷史面板時，眼前可能還是更早那個對話的節點）。
+  // keepPath：節點已經記過、文字也沒變，就保留原本的路徑（眼前可能還是更早那個對話的節點）。
   function rememberNodes(nodes, keepPath) {
     const prev = lastRenderedNodes;
     lastRenderedNodes = new Map();
     nodes.forEach((node) => {
       const known = keepPath && prev.get(node);
+      const text = node.textContent;
       lastRenderedNodes.set(node, {
-        path: known ? known.path : location.pathname,
-        text: node.textContent,
+        path: known && known.text === text ? known.path : location.pathname,
+        text,
       });
     });
+  }
+
+  // 網址沒變時呼叫：眼前的節點就是這個對話的（還沒換掉的舊節點保留原本的路徑）。
+  // 每次都整批重記，已經不在頁面上的節點不會一直被留著；非對話頁上沒有要認的節點。
+  function trackVisibleNodes() {
+    rememberNodes(onOverlayPath() ? messageNodes() : [], true);
   }
 
   // 別的對話留下來、內容也沒變的節點（平台可能沿用節點只換文字，那就算換好了）
@@ -411,13 +422,23 @@
     // 清除舊的輪詢再重新啟動，避免多重呼叫造成並行輪詢
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
     urlWatchId = setInterval(checkUrl, 700);
+    trackVisibleNodes(); // 不等第一次輪詢：剛開頁就切走也要認得舊節點
   }
+
+  // 瀏覽器上一頁／下一頁到某個對話，是使用者自己前往的；平台自動轉址走 pushState，不會有這個事件。
+  // isTrusted：有些網站的路由程式會自己發假的 popstate，不算。
+  window.addEventListener("popstate", (e) => {
+    if (e.isTrusted && isConversationPath(location.pathname)) historyTarget = location.pathname;
+  });
 
   // 除了每 700ms 輪詢一次，寫新訊息、按送出鍵、回合收尾之前也要先呼叫：
   // 不然使用者剛切走、輪詢還沒輪到的空檔裡，會把訊息送進別的對話，或把剛寫的訊息弄丟。
   function checkUrl() {
     if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
-    if (location.href === lastUrl) return;
+    if (location.href === lastUrl) {
+      trackVisibleNodes();
+      return;
+    }
     const oldUrl = lastUrl;
     lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
     // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
@@ -467,7 +488,7 @@
       wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
     } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
     const intoConvo = isConversationPath(location.pathname);
-    // 使用者自己從歷史面板點過去的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
+    // 使用者自己前往的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
     const pickedFromHistory = location.pathname === historyTarget;
     if (wasNonConvo && intoConvo && busy && !pickedFromHistory) {
       // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的
@@ -482,7 +503,12 @@
     // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
     clearInterval(urlWatchId);
     urlWatchId = null;
+    // 還沒送出的訊息：同一頁只改參數、或平台又改一次新對話頁的網址（例如 / → /new）時留著，換到別的對話就放棄
+    const samePlace = location.pathname === oldPath || (wasNonConvo && !intoConvo);
+    const unsent = introPending && samePlace ? queued.slice() : [];
     resetState();
+    queued.push(...unsent);
+    introPending = true;
     personaSent = false; // 新對話要重新前置人設
     overlay.classList.remove("rd-hist-open");
     const feed = overlay.querySelector("#rd-feed");
@@ -669,39 +695,46 @@
     if (overlay.querySelector("#rd-cover")) return;
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
+    introPending = true;
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白
-    if (PLATFORM.isExistingConversationPath(location.pathname)) {
-      let tries = 0;
-      const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
-      introPoll = setInterval(() => {
-        if (!extValid()) { clearInterval(introPoll); introPoll = null; return; } // 孤立腳本自我銷毀
-        tries++;
-        const nodes = document.querySelectorAll(
-          SELECTORS.userMsg + "," + SELECTORS.response
-        );
-        // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
-        // 若當前任一節點仍是別的對話留下來的，代表 DOM 尚未換新，繼續等（逾時才放行）。
-        const isStale = Array.from(nodes).some(isLeftoverNode);
-        if (nodes.length && isStale && tries < MAX_TRIES) {
-          return;
-        }
-        if (nodes.length) {
-          clearInterval(introPoll);
-          introPoll = null;
-          renderExisting(nodes);
-          if (pen) pen.focus();
-          trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
-        } else if (tries > MAX_TRIES) {
-          clearInterval(introPoll);
-          introPoll = null;
-          // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
-          // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
-          ink(t("load_fail"), "rd-diary");
-        }
-      }, 300);
-    } else {
+    const inConvo = PLATFORM.isExistingConversationPath(location.pathname);
+    if (!inConvo) {
       showIntroLine(pen);
+      if (!messageNodes().some(isLeftoverNode)) return introReady();
     }
+    let tries = 0;
+    const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
+    introPoll = setInterval(() => {
+      if (!extValid()) { clearInterval(introPoll); introPoll = null; return; } // 孤立腳本自我銷毀
+      const seq = resetSeq;
+      checkUrl(); // 剛換頁、網址監看還沒輪到：交給它重來，別把舊畫面當成新對話鋪上去
+      if (seq !== resetSeq) return;
+      tries++;
+      const nodes = messageNodes();
+      // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
+      // 若當前任一節點仍是別的對話留下來的，代表 DOM 尚未換新，繼續等（逾時才放行）。
+      const isStale = nodes.some(isLeftoverNode);
+      if (isStale && tries < MAX_TRIES) return;
+      if (inConvo && !nodes.length && tries <= MAX_TRIES) return;
+      clearInterval(introPoll);
+      introPoll = null;
+      if (inConvo && nodes.length) {
+        renderExisting(nodes);
+        if (pen) pen.focus();
+        trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
+      } else if (inConvo) {
+        // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
+        // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
+        ink(t("load_fail"), "rd-diary");
+      }
+      introReady();
+    }, 300);
+  }
+
+  // 目的地鋪好了：把等待期間寫下的訊息依序送出
+  function introReady() {
+    introPending = false;
+    if (queued.length) startTurn(queued.shift());
   }
 
   function showIntroLine(pen) {
@@ -753,9 +786,7 @@
       if (!streaming && stable >= 3) {
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
-        renderExisting(
-          document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response)
-        );
+        renderExisting(messageNodes());
       }
     }, 400);
   }
@@ -841,11 +872,7 @@
           // 只記目標、不在這裡重置：平台不一定真的換頁。網址變成目標之後，由 checkUrl 放棄
           // 進行中的回合並重鋪；點的就是目前這個對話則不算離開。
           if (live.pathname !== location.pathname) historyTarget = live.pathname;
-          // 逐字寫上去的回合沒有經過 renderExisting，這裡補記，才不會被鋪進下一個對話。
-          rememberNodes(
-            document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response),
-            true
-          );
+          trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記
           live.click(); // SPA 軟導航
         } else {
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
@@ -922,6 +949,11 @@
     });
   }
 
+  // 頁面上目前所有訊息節點（雙方的，未去巢狀）
+  function messageNodes() {
+    return Array.from(document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response));
+  }
+
   // 取得目前所有「助理回覆」節點（已去巢狀）。
   function responseNodes() {
     return outermost(document.querySelectorAll(SELECTORS.response));
@@ -983,8 +1015,9 @@
     pen.value = "";
     pen.style.height = "auto";
     if (!text) return;
-    if (busy) {
+    if (busy || introPending) {
       queued.push(text);
+      pen.placeholder = t("pen_placeholder_busy");
       return;
     }
     startTurn(text);
