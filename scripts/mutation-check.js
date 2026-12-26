@@ -208,7 +208,22 @@ const MUTATIONS = [
   },
   {
     name: "平台用 content-visibility:auto 的訊息取出空字串",
-    find: "      if (getComputedStyle(el).contentVisibility === \"auto\") el.style.contentVisibility = \"visible\";\n",
+    find: "      .forEach((el) => { el.style.contentVisibility = \"visible\"; });\n",
+    replace: "      .forEach(() => {});\n",
+  },
+  {
+    name: "平台用 content-visibility:hidden 藏起來的內容被帶進日記",
+    find: "      .filter((el) => getComputedStyle(el).contentVisibility === \"auto\")\n",
+    replace: "      .filter(() => true)\n",
+  },
+  {
+    name: "換頁後立刻按翻回，不先檢查網址（新對話第一則沒有人設）",
+    find: "      if (overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用闔上時的狀態處理掉\n",
+    replace: "",
+  },
+  {
+    name: "換頁後立刻從 popup 重新啟用，不先檢查網址（新對話第一則沒有人設）",
+    find: "        if (bootComplete && overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用切換前的狀態處理掉\n",
     replace: "",
   },
   {

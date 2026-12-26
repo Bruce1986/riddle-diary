@@ -1083,8 +1083,9 @@ describe("送出與回應", () => {
     h.cleanup();
   });
 
-  for (const how of ["日記開著", "闔上", "popup 停用"]) {
-    it(`同一頁換到另一個新對話（換頁時${how}）：第一則重新前置 persona`, () => {
+  // 100ms：網址輪詢（700ms）還沒輪到就翻回
+  for (const [how, wait] of [["日記開著", 3000], ["闔上", 3000], ["闔上", 100], ["popup 停用", 3000], ["popup 停用", 100]]) {
+    it(`同一頁換到另一個新對話（換頁時${how}，${wait}ms 後繼續）：第一則重新前置 persona`, () => {
       const h = createHarness({
         url: "https://claude.ai/new",
         beforeLoad: (win, page) => {
@@ -1099,9 +1100,10 @@ describe("送出與回應", () => {
       h.clock.tick(20000);
       if (how === "闔上") h.click(h.doc.getElementById("rd-close"));
       if (how === "popup 停用") h.chrome.fire({ rd_enabled: { newValue: false } });
+      h.clock.tick(1000); // 讓闔上時寫入設定的回音先到，不然它會順便觸發網址檢查
       h.nav("/new");
       h.page.clearMessages();
-      h.clock.tick(3000);
+      h.clock.tick(wait);
       if (how === "闔上") h.click(h.reopenBtn());
       if (how === "popup 停用") h.chrome.fire({ rd_enabled: { newValue: true } });
       h.clock.tick(3000);
@@ -1206,14 +1208,16 @@ describe("渲染保護", () => {
     h.cleanup();
   });
 
-  it("平台對訊息用 content-visibility:auto：整則與其中一段都要取得到文字", () => {
+  it("平台對訊息用 content-visibility：auto 的整則與其中一段都要取得到文字，hidden 的不得帶進來", () => {
     const h = createHarness({
       beforeLoad: (win, page) => {
         const style = win.document.createElement("style");
-        style.textContent = ".cv-auto { content-visibility: auto; }";
+        style.textContent = ".cv-auto { content-visibility: auto; } .cv-hidden { content-visibility: hidden; }";
         win.document.head.appendChild(style);
         page.addUserMsg("問").classList.add("cv-auto");
-        page.addResponseParas(["第一段", "第二段"]).firstChild.classList.add("cv-auto");
+        const reply = page.addResponseParas(["第一段", "第二段", "平台藏起來的"]);
+        reply.firstChild.classList.add("cv-auto");
+        reply.lastChild.classList.add("cv-hidden");
       },
     });
     h.clock.tick(400);

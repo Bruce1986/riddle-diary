@@ -259,8 +259,11 @@ function createHarness(options = {}) {
       return false;
     };
     // 剛插入、帶 content-visibility:auto 的節點，Chrome 還沒判定要不要畫，innerText 會整塊略過
-    // （2026-12-27 離線 headless Chromium 實測）。測試用 .cv-auto 類別代表平台自己的樣式。
-    const isSkipped = (el) => el.classList.contains("cv-auto") && el.style.contentVisibility !== "visible";
+    // （2026-12-27 離線 headless Chromium 實測）；content-visibility:hidden 的內容則本來就不算。
+    // 測試用 .cv-auto／.cv-hidden 類別代表平台自己的樣式（樣式規則由測試自己加）。
+    const isSkipped = (el) =>
+      (el.classList.contains("cv-auto") || el.classList.contains("cv-hidden")) &&
+      el.style.contentVisibility !== "visible";
     Object.defineProperty(win.HTMLElement.prototype, "innerText", {
       configurable: true,
       get() {

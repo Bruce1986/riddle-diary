@@ -176,6 +176,7 @@
       // boot() 未完成前不觸發 UI 動作（避免 initLocale 未 resolve、overlay 未建）；但仍要繼續往下處理
       // 同一批可能捎帶的 rd_persona / language 變更，避免整批被吞掉。
       if (changes.rd_enabled) {
+        if (bootComplete && overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用切換前的狀態處理掉
         state.enabled = changes.rd_enabled.newValue;
         if (bootComplete) {
           if (state.enabled) {
@@ -305,6 +306,7 @@
       /* context 失效：退回無圖背景（純皮革色由 CSS box-shadow 撐起可視性） */
     }
     btn.addEventListener("click", function () {
+      if (overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用闔上時的狀態處理掉
       state.enabled = true;
       safeStorageSet({ rd_enabled: true });
       if (!overlay) {
@@ -952,9 +954,10 @@
     rdTextHolder.replaceChildren(clone);
     // 剛插入的 content-visibility:auto 節點還沒被判定可見，innerText 會整塊略過。只改 auto；
     // hidden 是平台刻意藏起來的，不動。
-    [clone, ...clone.querySelectorAll("*")].forEach((el) => {
-      if (getComputedStyle(el).contentVisibility === "auto") el.style.contentVisibility = "visible";
-    });
+    // 先全部讀完再一次改：邊讀邊改會讓瀏覽器每個節點重算一次樣式，長回覆會卡住頁面。
+    [clone, ...clone.querySelectorAll("*")]
+      .filter((el) => getComputedStyle(el).contentVisibility === "auto")
+      .forEach((el) => { el.style.contentVisibility = "visible"; });
     let text = (clone.innerText || "").replace(/\u00A0/g, " ").trim();
     rdTextHolder.replaceChildren();
     text = text.replace(/^(Claude|ChatGPT|Gemini|Assistant|Model)\s+(responded|said)\s*:?\s*|^You\s+said\s*:?\s*/i, "");
