@@ -28,7 +28,7 @@ const MUTATIONS = [
   },
   {
     name: "busy 首訊轉址保護失效（X1：第一則回應被重置）",
-    find: "if (wasNonConvo && intoConvo && busy) {",
+    find: "if (wasNonConvo && intoConvo && busy && !leftForHistory()) {",
     replace: "if (false) {",
   },
   {
