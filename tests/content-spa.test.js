@@ -1487,7 +1487,60 @@ describe("送出與回應", () => {
     });
   }
 
-  it("回覆還在生成時寫了一句、擴充這時更新：仍送出", () => {
+  // a 還在生成；6 秒後生成完。
+  const streamingInA = () => {
+    const h = createHarness({
+      url: "https://claude.ai/chat/a",
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addUserMsg("問");
+        page.addStopBtn();
+        win.setTimeout(() => {
+          page.addResponse("答");
+          page.removeStopBtn();
+        }, 6000);
+      },
+    });
+    return h;
+  };
+
+  it("回覆還在生成時切走、700ms 內又切回來：生成完仍重鋪並送出", () => {
+    for (let at = 1000; at < 2400; at += 50) {
+      const h = streamingInA();
+      h.clock.tick(at);
+      h.type("追問");
+      h.nav("/chat/b");
+      h.clock.tick(450);
+      h.nav("/chat/a");
+      h.clock.tick(20000);
+      const back = h.pen().value === "追問"; // 網址監看剛好輪到：照切走處理
+      assert.ok(back || h.insertedTexts().includes("追問"), `${at}ms`);
+      assert.deepEqual(h.feedTexts().slice(0, 2), ["問", "答"], `${at}ms`);
+      h.type("再一句");
+      h.clock.tick(60000);
+      assert.ok(h.insertedTexts().some((x) => x.includes("再一句")), `${at}ms`);
+      h.cleanup();
+    }
+  });
+
+  for (const stale of [false, true]) {
+    it(`回覆還在生成時寫了一句就切到別的對話${stale ? "、擴充這時更新" : ""}：不得送過去，文字放回輸入框`, () => {
+      for (let at = 1000; at < 2400; at += 50) {
+        const h = streamingInA();
+        h.clock.tick(at);
+        h.type("追問");
+        if (stale) h.win.chrome.runtime.id = undefined;
+        h.nav("/chat/b");
+        h.clock.tick(20000);
+        assert.deepEqual(h.insertedTexts(), [], `${at}ms`);
+        assert.strictEqual(h.pen().value, "追問", `${at}ms`);
+        h.cleanup();
+      }
+    });
+  }
+
+  it("回覆還在生成時寫了一句、擴充這時更新：提示重新整理，文字放回輸入框", () => {
     const h = createHarness({
       beforeLoad: (win, page) => {
         page.addEditor();
@@ -1500,7 +1553,10 @@ describe("送出與回應", () => {
     h.type("追問");
     h.win.chrome.runtime.id = undefined;
     h.clock.tick(3000);
-    assert.deepEqual(h.insertedTexts(), ["追問"]);
+    assert.deepEqual(h.insertedTexts(), []);
+    assert.strictEqual(h.pen().value, "追問");
+    assert.strictEqual(h.pen().placeholder, zh.pen_placeholder);
+    assert.deepEqual(h.feedTexts(), ["問", zh.stale_tab]);
     h.cleanup();
   });
 

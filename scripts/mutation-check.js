@@ -355,8 +355,8 @@ const MUTATIONS = [
   },
   {
     name: "startTurn 失敗不重置 busy/佇列",
-    find: "      busy = false;\n      unqueue();\n      if (pen) pen.placeholder = t(\"pen_placeholder\");",
-    replace: "      if (pen) pen.placeholder = t(\"pen_placeholder\");",
+    find: "      busy = false;\n      unqueue();\n",
+    replace: "",
   },
   {
     name: "沒有輸入框可送時不把字還給使用者（吞字）",
@@ -392,7 +392,7 @@ const MUTATIONS = [
   },
   {
     name: "擴充失效後停在等待狀態（寫的訊息無聲消失）",
-    find: "        return introReady();\n      }\n      const seq",
+    find: "        return warnStaleTab();\n      }\n      const seq",
     replace: "        return;\n      }\n      const seq",
   },
   {
@@ -412,8 +412,18 @@ const MUTATIONS = [
   },
   {
     name: "追蹤生成時擴充失效，等待中的訊息卡住",
-    find: "        if (!valid) introReady(); // 不會再有人來重鋪，等待中的訊息直接送\n",
-    replace: "",
+    find: "        trackStreamingTimer = null;\n        return warnStaleTab();\n",
+    replace: "        trackStreamingTimer = null;\n        return;\n",
+  },
+  {
+    name: "擴充失效時照送等待中的訊息（可能已經換頁）",
+    find: "    introPending = false;\n    unqueue();\n    ink(t(\"stale_tab\")",
+    replace: "    introReady();\n    ink(t(\"stale_tab\")",
+  },
+  {
+    name: "追蹤生成時路徑一變就不再追（馬上切回來會永遠等待）",
+    find: "      if (location.pathname !== trackedPath) return;\n",
+    replace: "      if (location.pathname !== trackedPath) { clearInterval(trackStreamingTimer); return; }\n",
   },
   {
     name: "等回覆時擴充失效，回合不收尾（之後的訊息無聲消失）",
@@ -540,7 +550,7 @@ const MUTATIONS = [
   },
   {
     name: "trackIfStreaming 失去換頁守門（誤把新對話 DOM 當本回合結果渲染）",
-    find: " || location.pathname !== trackedPath",
+    find: "      if (location.pathname !== trackedPath) return;\n",
     replace: "",
   },
   {

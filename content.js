@@ -381,10 +381,8 @@
     // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。
     resetSeq++;
     busy = false;
-    const pen = overlay && overlay.querySelector("#rd-pen");
     introPending = false;
     unqueue();
-    if (pen) pen.placeholder = t("pen_placeholder");
   }
 
   // 還在排隊的訊息不送了。畫面上還沒有那一行：放回輸入框，不讓文字無聲消失
@@ -395,6 +393,14 @@
       fitPen();
     }
     queued.length = 0;
+    if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 擴充更新後沒重新整理的分頁：不知道換頁了沒、也收不到回覆，等著送的訊息還給使用者
+  function warnStaleTab() {
+    introPending = false;
+    unqueue();
+    ink(t("stale_tab"), "rd-diary");
   }
 
   // 輸入框高度跟著內容走。日記隱藏時量不到（scrollHeight 是 0），重新顯示後由 startIntro 補算。
@@ -736,10 +742,10 @@
     let tries = 0;
     const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
     introPoll = setInterval(() => {
-      if (!extValid()) { // 孤立腳本停止輪詢；但不再等內容鋪好，之後寫的訊息才送得出去
+      if (!extValid()) { // 孤立腳本停止輪詢
         clearInterval(introPoll);
         introPoll = null;
-        return introReady();
+        return warnStaleTab();
       }
       const seq = resetSeq;
       checkUrl(); // 剛換頁、網址監看還沒輪到：交給它重來，別把舊畫面當成新對話鋪上去
@@ -808,16 +814,16 @@
     let last = "";
     // 記住本追蹤所屬對話的路徑：若在 watchUrlChanges（700ms 輪詢）察覺換頁前使用者已切走，
     // 這裡（400ms 輪詢）可能搶先讀到新對話的 live DOM 並誤把它當本回合結果 renderExisting。
-    // 故每拍先比對路徑，一旦不同就自我取消、不渲染，交由換頁處理流程重鋪新對話。
+    // 故每拍先比對路徑，不同就跳過，交由換頁處理流程取消本追蹤、重鋪新對話。
+    // 不在這裡取消：700ms 內又切回來的話換頁處理不會察覺，就沒有人來收尾了。
     const trackedPath = location.pathname;
     trackStreamingTimer = setInterval(() => {
-      const valid = extValid();
-      if (!valid || !overlay || overlay.classList.contains("rd-hidden") || location.pathname !== trackedPath) {
+      if (!extValid()) {
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
-        if (!valid) introReady(); // 不會再有人來重鋪，等待中的訊息直接送
-        return;
+        return warnStaleTab();
       }
+      if (location.pathname !== trackedPath) return;
       const streaming = !!document.querySelector(SELECTORS.stopBtn);
       const cur = latestResponseText();
       if (cur !== last) { last = cur; stable = 0; } else stable++;
@@ -1080,7 +1086,6 @@
       // 送出失敗：重置 busy、不再送排隊的訊息（否則會永遠卡住），還原提示
       busy = false;
       unqueue();
-      if (pen) pen.placeholder = t("pen_placeholder");
     }
   }
 
