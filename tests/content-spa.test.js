@@ -297,8 +297,152 @@ describe("SPA 換頁", () => {
       h.clock.tick(finished ? 30000 : 600);
       h.click(h.doc.getElementById("rd-bookmark"));
       h.click(h.doc.querySelector(".rd-hist-item"));
-      h.clock.tick(20000);
+      h.clock.tick(5000); // 要短於 startIntro 的 15 秒過期放行，才測得到「一換新就鋪上」
       assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"]);
+      h.cleanup();
+    });
+  }
+
+  // 平台換頁的時機不一：同步換 DOM、沿用節點只換文字，都要一換好就鋪上，不能等到過期放行（約 15 秒）。
+  for (const reuse of [false, true]) {
+    it(`切對話時平台立刻換好訊息（${reuse ? "沿用節點只換文字" : "換新節點"}）：2.5 秒內鋪上`, () => {
+      let mine;
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+            e.preventDefault();
+            h.nav("/chat/old");
+            if (reuse) {
+              mine.user.textContent = "舊對話的提問";
+              mine.reply.textContent = "舊對話的回覆";
+            } else {
+              page.clearMessages();
+              page.addUserMsg("舊對話的提問");
+              page.addResponse("舊對話的回覆");
+            }
+          });
+        },
+      });
+      h.type("第一則訊息");
+      mine = { user: h.page.addUserMsg("第一則訊息") };
+      h.nav("/chat/new");
+      h.clock.tick(1400);
+      mine.reply = h.page.addResponse("這一回合的回覆").inner;
+      h.clock.tick(30000);
+      h.click(h.doc.getElementById("rd-bookmark"));
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(2500);
+      assert.deepEqual(h.feedTexts(), ["舊對話的提問", "舊對話的回覆"]);
+      h.cleanup();
+    });
+  }
+
+  // 平台還沒換掉訊息就切回來：300ms 內網址監看還沒輪到（本回合繼續），1000ms 時已放棄（重新鋪上）。
+  for (const gap of [300, 1000]) {
+    it(`回合中點了別的對話、${gap}ms 後又點回來：回覆照常出現`, () => {
+      const h = createHarness({
+        url: "https://claude.ai/",
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          for (const id of ["old", "new"]) {
+            page.addHistoryLink(`/chat/${id}`, id).addEventListener("click", (e) => {
+              e.preventDefault();
+              h.nav(`/chat/${id}`);
+            });
+          }
+        },
+      });
+      const pick = (id) => {
+        h.click(h.doc.getElementById("rd-bookmark"));
+        h.click([...h.doc.querySelectorAll(".rd-hist-item")].find((b) => b.textContent === id));
+      };
+      h.type("第一則訊息");
+      h.page.addUserMsg("第一則訊息");
+      h.nav("/chat/new");
+      h.clock.tick(2000);
+      pick("old");
+      h.clock.tick(gap);
+      pick("new");
+      h.page.addResponse("第一則回覆");
+      h.clock.tick(5000);
+      assert.deepEqual(h.feedTexts(), ["第一則訊息", "第一則回覆"]);
+      h.cleanup();
+    });
+  }
+
+  it("回合中點別的對話、但平台沒換頁：回覆與排隊訊息照常", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addEditor();
+        page.addSendBtn();
+        page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => e.preventDefault());
+      },
+    });
+    h.clock.tick(300 * 60); // 等開場流程結束
+    h.type("第一則訊息");
+    h.type("排隊的追問");
+    h.click(h.doc.getElementById("rd-bookmark"));
+    h.click(h.doc.querySelector(".rd-hist-item"));
+    h.page.addResponse("第一則回覆");
+    h.clock.tick(300 * 40);
+    assert.ok(feedIncludes(h, "第一則回覆"));
+    assert.ok(h.insertedTexts().some((x) => x.includes("排隊的追問")));
+    h.cleanup();
+  });
+
+  // 回覆寫完、正要接著送排隊訊息時切走：網址監看每 700ms 才看一次，逐一試過切走的時間點。
+  it("回覆剛寫完就切到別的對話：排隊訊息不得寫進該對話的輸入框", () => {
+    for (let wait = 0; wait <= 700; wait += 50) {
+      const h = createHarness({
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          page.addSendBtn();
+          page.addHistoryLink("/chat/old", "舊對話").addEventListener("click", (e) => {
+            e.preventDefault();
+            h.nav("/chat/old");
+          });
+        },
+      });
+      h.clock.tick(300 * 60);
+      h.type("第一則訊息");
+      h.type("排隊的追問");
+      h.page.addResponse("完");
+      for (let i = 0; i < 400 && !feedIncludes(h, "完"); i++) h.clock.tick(50);
+      assert.ok(feedIncludes(h, "完"));
+      h.clock.tick(wait);
+      h.click(h.doc.getElementById("rd-bookmark"));
+      const before = h.insertedTexts().length; // 切走前就送出的不算
+      h.click(h.doc.querySelector(".rd-hist-item"));
+      h.clock.tick(20000);
+      assert.strictEqual(h.insertedTexts().length, before, `寫完後 ${wait}ms 切走`);
+      h.cleanup();
+    }
+  });
+
+  for (const { from, to } of [{ from: "/", to: "/new" }, { from: "/new", to: "/chat/draft-1" }]) {
+    it(`送出鍵還不能按時平台自己改網址（${from} → ${to}）：訊息仍要送出`, () => {
+      let sent = 0;
+      let send;
+      const h = createHarness({
+        url: `https://claude.ai${from}`,
+        beforeLoad: (win, page) => {
+          page.addEditor();
+          send = page.addSendBtn();
+          send.disabled = true;
+          send.addEventListener("click", () => sent++);
+        },
+      });
+      h.clock.tick(3000);
+      h.type("第一則訊息");
+      h.clock.tick(100);
+      h.nav(to);
+      send.disabled = false;
+      h.clock.tick(3000);
+      assert.strictEqual(sent, 1);
       h.cleanup();
     });
   }

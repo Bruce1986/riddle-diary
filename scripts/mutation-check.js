@@ -78,27 +78,47 @@ const MUTATIONS = [
   },
   {
     name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
-    find: "            if (busy) {\n              resetState();",
-    replace: "            if (false) {\n              resetState();",
+    find: "&& busy && !leftForHistory()) {",
+    replace: "&& busy) {",
   },
   {
-    name: "點目前這個對話也放棄本回合（回覆與排隊訊息遺失）",
-    find: "if (live.pathname !== location.pathname) {",
-    replace: "if (true) {",
+    name: "點目前這個對話也當成離開（回覆與排隊訊息卡住）",
+    find: "historyTarget = live.pathname === new URL(lastUrl).pathname ? null : live.pathname;",
+    replace: "historyTarget = live.pathname;",
   },
   {
-    name: "閒置時點別的對話也重置（平台沒換頁時，目前對話永遠載不進來）",
-    find: "            if (busy) {\n              resetState();",
-    replace: "            if (true) {\n              resetState();",
+    name: "點了別的對話就當成離開，不看網址有沒有變（平台沒換頁時本回合卡住）",
+    find: "return historyTarget !== null && location.pathname === historyTarget;",
+    replace: "return historyTarget !== null;",
   },
   {
     name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
-    find: "            lastRenderedNodes = new Set(\n              document.querySelectorAll(",
-    replace: "            void new Set(\n              document.querySelectorAll(",
+    find: "          rememberNodes(\n            document.querySelectorAll(",
+    replace: "          (() => {})(\n            document.querySelectorAll(",
   },
   {
-    name: "送出重試期間換了對話仍照按（送出另一個對話的草稿）",
-    find: "      if (location.pathname !== sendPath) return;\n",
+    name: "點歷史面板時把節點一律記成目前路徑（切走又切回來要白等到過期）",
+    find: "path: known ? known.path : location.pathname,",
+    replace: "path: location.pathname,",
+  },
+  {
+    name: "只認節點不比文字（平台沿用節點換文字時要白等到過期）",
+    find: " && known.text === node.textContent;",
+    replace: ";",
+  },
+  {
+    name: "不比路徑，記過的節點一律算舊的（切走又切回來要白等到過期）",
+    find: "!!known && known.path !== location.pathname && known.text",
+    replace: "!!known && known.text",
+  },
+  {
+    name: "送出重試期間切走仍照按（送出另一個對話的草稿）",
+    find: "      if (leftForHistory()) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）\n",
+    replace: "",
+  },
+  {
+    name: "回覆寫完後切走仍接著送排隊訊息",
+    find: "      if (leftForHistory()) { setTimeout(after, 300); return; }\n",
     replace: "",
   },
   {
@@ -158,7 +178,7 @@ const MUTATIONS = [
   },
   {
     name: "staleness 檢查失效（換對話鋪錯內容）",
-    find: "        const isStale = Array.from(nodes).some((node) => lastRenderedNodes.has(node));",
+    find: "        const isStale = Array.from(nodes).some(isLeftoverNode);",
     replace: "        const isStale = false;",
   },
   {

@@ -125,7 +125,10 @@
   let trackStreamingTimer = null; // 載入串流中對話的追蹤輪詢（獨立於 activeResponseTimer，避免互清）
   // 上次渲染的 DOM 節點實例集合，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
-  let lastRenderedNodes = new Set();
+  // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
+  let lastRenderedNodes = new Map();
+  // 使用者在歷史面板點的對話路徑。網址真的變成它，才算離開目前的對話（見 leftForHistory）。
+  let historyTarget = null;
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -371,10 +374,39 @@
     // Gemini-review: 刻意「不」在此無條件清 lastRenderedNodes。chat→chat 切換時 resetState 會先跑，
     // 清掉會讓 staleness 偵測失效；只有停用/闔上（enabled=false）時才清，重新翻回不必等節點換新。
     if (!state.enabled) lastRenderedNodes.clear();
+    historyTarget = null;
     busy = false;
     queued.length = 0;
     const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 使用者從歷史面板切走了、但網址監看（每 700ms 一次）還沒處理到。這段空檔裡不能按送出鍵，
+  // 也不能接著送排隊的訊息，否則會送進那個對話。（回應監看不必擋：內容一變就要重新等它穩定，
+  // 至少 900ms，輪不到收尾。）以實際網址判斷，而不是點擊當下就放棄回合：平台可能沒換頁，
+  // 也可能只是自己改網址（首訊轉址）。
+  function leftForHistory() {
+    return historyTarget !== null && location.pathname === historyTarget;
+  }
+
+  // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
+  // keepPath：節點已經記過就保留原本的路徑（點歷史面板時，眼前可能還是更早那個對話的節點）。
+  function rememberNodes(nodes, keepPath) {
+    const prev = lastRenderedNodes;
+    lastRenderedNodes = new Map();
+    nodes.forEach((node) => {
+      const known = keepPath && prev.get(node);
+      lastRenderedNodes.set(node, {
+        path: known ? known.path : location.pathname,
+        text: node.textContent,
+      });
+    });
+  }
+
+  // 別的對話留下來、內容也沒變的節點（平台可能沿用節點只換文字，那就算換好了）
+  function isLeftoverNode(node) {
+    const known = lastRenderedNodes.get(node);
+    return !!known && known.path !== location.pathname && known.text === node.textContent;
   }
 
   // 監看 SPA 換頁：各 AI 對話平台在側邊欄切換對話多半不會重整頁面，
@@ -435,7 +467,8 @@
         wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
       } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
       const intoConvo = isConversationPath(location.pathname);
-      if (wasNonConvo && intoConvo && busy) {
+      // 使用者自己從歷史面板點過去的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
+      if (wasNonConvo && intoConvo && busy && !leftForHistory()) {
         return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
       }
       // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
@@ -641,8 +674,8 @@
           SELECTORS.userMsg + "," + SELECTORS.response
         );
         // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
-        // 若當前任一節點仍是「上次渲染過的同一實例」，代表 DOM 尚未換新，繼續等（逾時才放行）。
-        const isStale = Array.from(nodes).some((node) => lastRenderedNodes.has(node));
+        // 若當前任一節點仍是別的對話留下來的，代表 DOM 尚未換新，繼續等（逾時才放行）。
+        const isStale = Array.from(nodes).some(isLeftoverNode);
         if (nodes.length && isStale && tries < MAX_TRIES) {
           return;
         }
@@ -686,8 +719,8 @@
     });
     feed.appendChild(frag);
     feed.scrollTop = feed.scrollHeight;
-    // 記下這次渲染的節點實例，供下次 SPA 換頁時比對 DOM 是否已換新
-    lastRenderedNodes = new Set(nodes);
+    // 供下次 SPA 換頁時比對 DOM 是否已換新
+    rememberNodes(nodes, false);
   }
 
   // 若載入既有對話時平台仍在串流，追蹤到串流結束後「重新整段渲染」（取得最終乾淨內文、避免重複）。
@@ -799,20 +832,14 @@
           live = a.isConnected ? a : null;
         }
         if (live) {
-          // 使用者主動切到別的對話 → 先放棄進行中的回合。首訊轉址保護只看網址，分不出這和平台的
-          // 自動轉址；不先放棄，舊對話的最後一則會被當成本回合回覆，排隊訊息還會送進那個對話。
-          // 只在忙碌時才重置：平台沒真的換頁的話，閒置中的重置會停掉目前對話的載入輪詢，日記一直空白。
-          if (live.pathname !== location.pathname) {
-            if (busy) {
-              resetState(); // urlWatchId 一併被清 → 立刻重啟監看，由它偵測換頁並重鋪
-              watchUrlChanges();
-            }
-            // 記下眼前這些訊息節點，startIntro 才認得「網址已換、DOM 還沒換」。逐字寫上去的回合
-            // 不會進 lastRenderedNodes（只有 renderExisting 會記），不記就會把這段鋪進下一個對話。
-            lastRenderedNodes = new Set(
-              document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response)
-            );
-          }
+          // 只記目標、不在這裡重置：平台不一定真的換頁。網址變成目標之後，由網址監看放棄
+          // 進行中的回合並重鋪；目標就是監看眼中的目前對話（點了別的又馬上切回來）則不算離開。
+          historyTarget = live.pathname === new URL(lastUrl).pathname ? null : live.pathname;
+          // 逐字寫上去的回合沒有經過 renderExisting，這裡補記，才不會被鋪進下一個對話。
+          rememberNodes(
+            document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response),
+            true
+          );
           live.click(); // SPA 軟導航
         } else {
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
@@ -1008,10 +1035,8 @@
       return false;
     }
     let attempts = 0;
-    const sendPath = location.pathname;
     const trySend = () => {
-      // 重試期間換了對話 → 放棄，別去按另一個對話的送出鍵（那裡可能有草稿）。
-      if (location.pathname !== sendPath) return;
+      if (leftForHistory()) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）
       const btn = document.querySelector(SELECTORS.sendBtn);
       if (btn && !btn.disabled) {
         btn.click();
@@ -1091,6 +1116,8 @@
     if (timer === activeResponseTimer) activeResponseTimer = null;
     if (waiting) waiting.remove();
     const after = () => {
+      if (!line.isConnected) return; // 等待期間換頁、畫面已重鋪 → 本回合已被放棄
+      if (leftForHistory()) { setTimeout(after, 300); return; }
       busy = false;
       if (queued.length) return startTurn(queued.shift());
       const pen = overlay && overlay.querySelector("#rd-pen");
@@ -1101,6 +1128,6 @@
         pen.focus();
       }
     };
-    ink(text || t("no_echo"), "rd-diary", after);
+    const line = ink(text || t("no_echo"), "rd-diary", after);
   }
 })();
