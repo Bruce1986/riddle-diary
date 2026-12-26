@@ -127,7 +127,7 @@
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
   // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
   let lastRenderedNodes = new Map();
-  // 使用者最近一次自己前往的別的對話（在歷史面板點的、或按瀏覽器上一頁／下一頁）。網址真的變成它，才算離開目前的對話（見 checkUrl）。
+  // 使用者最近一次自己前往的別的對話（點了連結、或按瀏覽器上一頁／下一頁）。網址真的變成它，才算離開目前的對話（見 checkUrl）。
   // 用完不必清：它是既有對話，之後不可能又是首訊轉址的目的地。
   let historyTarget = null;
   // 兩個只增不減的序號，讓非同步的後續步驟認得「自己那一回合已經不算數」：
@@ -382,13 +382,26 @@
     resetSeq++;
     busy = false;
     const pen = overlay && overlay.querySelector("#rd-pen");
-    if (queued.length && pen) {
-      // 還在排隊的訊息，畫面上還沒有那一行：放回輸入框，不讓文字無聲消失
-      pen.value = queued.concat(pen.value || []).join("\n");
-    }
     introPending = false;
-    queued.length = 0;
+    unqueue();
     if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 還在排隊的訊息不送了。畫面上還沒有那一行：放回輸入框，不讓文字無聲消失
+  function unqueue() {
+    const pen = overlay && overlay.querySelector("#rd-pen");
+    if (pen && queued.length) {
+      pen.value = queued.concat(pen.value || []).join("\n");
+      fitPen();
+    }
+    queued.length = 0;
+  }
+
+  // 輸入框高度跟著內容走。日記隱藏時量不到（scrollHeight 是 0），重新顯示後由 startIntro 補算。
+  function fitPen() {
+    const pen = overlay.querySelector("#rd-pen");
+    pen.style.height = "auto";
+    if (pen.scrollHeight) pen.style.height = Math.min(pen.scrollHeight, 120) + "px";
   }
 
   // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
@@ -434,6 +447,15 @@
   window.addEventListener("popstate", (e) => {
     if (e.isTrusted && isConversationPath(location.pathname)) historyTarget = location.pathname;
   });
+
+  // 點了通往別的對話的連結（平台側邊欄，或日記的歷史面板代點）也是。只記目標、不在這裡重置：
+  // 平台不一定真的換頁，等網址變成目標，才由 checkUrl 放棄進行中的回合並重鋪。
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest && e.target.closest("a[href]");
+    if (!link || !isConversationPath(link.pathname) || link.pathname === location.pathname) return;
+    historyTarget = link.pathname;
+    trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記
+  }, true);
 
   // 除了每 700ms 輪詢一次，寫新訊息、按送出鍵、回合收尾之前也要先呼叫：
   // 不然使用者剛切走、輪詢還沒輪到的空檔裡，會把訊息送進別的對話，或把剛寫的訊息弄丟。
@@ -603,13 +625,10 @@
       if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        submit(pen.value);
+        submit();
       }
     });
-    pen.addEventListener("input", () => {
-      pen.style.height = "auto";
-      pen.style.height = Math.min(pen.scrollHeight, 120) + "px";
-    });
+    pen.addEventListener("input", fitPen);
 
     overlay.querySelector("#rd-close").addEventListener("click", () => {
       state.enabled = false; // 同步更新（storage 事件是非同步的）：闔上期間網址監看靠它判斷要保持隱藏
@@ -696,6 +715,7 @@
   }
 
   function startIntro() {
+    fitPen();
     // 書封還沒翻開：開場交給 openBook（它會先移除書封再呼叫這裡）。否則換頁監看、
     // 翻回按鈕等路徑會先在書封底下寫一次開場白，翻開後再寫一次 → 重複兩行。
     if (overlay.querySelector("#rd-cover")) return;
@@ -875,11 +895,7 @@
           live = a.isConnected ? a : null;
         }
         if (live) {
-          // 只記目標、不在這裡重置：平台不一定真的換頁。網址變成目標之後，由 checkUrl 放棄
-          // 進行中的回合並重鋪；點的就是目前這個對話則不算離開。
-          if (live.pathname !== location.pathname) historyTarget = live.pathname;
-          trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記
-          live.click(); // SPA 軟導航
+          live.click(); // SPA 軟導航（目標由上面的 click 監聽記下）
         } else {
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
           // 防止 host 頁面若曾嵌 javascript:/data: 連結被誤導。
@@ -1008,18 +1024,22 @@
   }
 
   // ── 送出 + 接收 ─────────────────────────────────────────────────
-  function submit(raw) {
-    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
-    if (overlay.classList.contains("rd-hidden")) return; // 剛離開對話頁、日記已收起：不送，文字留在輸入框
+  function submit() {
     const pen = overlay.querySelector("#rd-pen");
-    const text = (raw || "").trim();
-    // 先驗證底層編輯器存在再清空輸入框：頁面異常時保留使用者辛苦打的字，不被吞掉。
-    if (text && !document.querySelector(SELECTORS.editor)) {
-      ink(t("no_editor"), "rd-diary");
+    const raw = pen.value;
+    const text = raw.trim();
+    pen.value = ""; // 先拿走這一則：checkUrl 可能把排隊的文字放回輸入框，那些要留著
+    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
+    const hidden = overlay.classList.contains("rd-hidden"); // 剛離開對話頁、日記已收起
+    const noEditor = !document.querySelector(SELECTORS.editor);
+    if (text && (hidden || noEditor)) {
+      // 不送，使用者辛苦打的字還給輸入框
+      pen.value += (pen.value && "\n") + raw;
+      fitPen();
+      if (!hidden) ink(t("no_editor"), "rd-diary");
       return;
     }
-    pen.value = "";
-    pen.style.height = "auto";
+    fitPen();
     if (!text) return;
     if (busy || introPending) {
       queued.push(text);
@@ -1047,9 +1067,9 @@
       if (withPersona) personaSent = true;
       watchResponse(baseline, prev);
     } else {
-      // 送出失敗：重置 busy 並清掉佇列（否則排隊中的訊息會永遠卡住），還原提示
+      // 送出失敗：重置 busy、不再送排隊的訊息（否則會永遠卡住），還原提示
       busy = false;
-      queued.length = 0;
+      unqueue();
       if (pen) pen.placeholder = t("pen_placeholder");
     }
   }

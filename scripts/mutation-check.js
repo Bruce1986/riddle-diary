@@ -83,8 +83,8 @@ const MUTATIONS = [
   },
   {
     name: "點目前這個對話也當成離開（回覆與排隊訊息卡住）",
-    find: "if (live.pathname !== location.pathname) historyTarget = live.pathname;",
-    replace: "historyTarget = live.pathname;",
+    find: " || link.pathname === location.pathname) return;",
+    replace: ") return;",
   },
   {
     name: "點了別的對話就當成離開，不看網址有沒有變（平台沒換頁時本回合卡住）",
@@ -93,7 +93,7 @@ const MUTATIONS = [
   },
   {
     name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
-    find: "          trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記\n",
+    find: "    trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記\n",
     replace: "",
   },
   {
@@ -158,8 +158,8 @@ const MUTATIONS = [
   },
   {
     name: "剛離開對話頁按 Enter 仍送出（之後進別的對話時日記停在舊內容）",
-    find: "    if (overlay.classList.contains(\"rd-hidden\")) return; // 剛離開對話頁、日記已收起：不送，文字留在輸入框\n",
-    replace: "",
+    find: "if (text && (hidden || noEditor)) {",
+    replace: "if (text && noEditor) {",
   },
   {
     name: "同一個對話只換 query 也算切走（剛寫的訊息漏送）",
@@ -360,13 +360,45 @@ const MUTATIONS = [
   },
   {
     name: "startTurn 失敗不重置 busy/佇列",
-    find: "      busy = false;\n      queued.length = 0;\n      if (pen) pen.placeholder = t(\"pen_placeholder\");",
+    find: "      busy = false;\n      unqueue();\n      if (pen) pen.placeholder = t(\"pen_placeholder\");",
     replace: "      if (pen) pen.placeholder = t(\"pen_placeholder\");",
   },
   {
-    name: "submit 先清輸入框再驗編輯器（吞字）",
-    find: "    // 先驗證底層編輯器存在再清空輸入框：頁面異常時保留使用者辛苦打的字，不被吞掉。\n    if (text && !document.querySelector(SELECTORS.editor)) {\n      ink(t(\"no_editor\"), \"rd-diary\");\n      return;\n    }\n    pen.value = \"\";\n    pen.style.height = \"auto\";\n    if (!text) return;",
-    replace: "    pen.value = \"\";\n    pen.style.height = \"auto\";\n    if (!text) return;\n    if (!document.querySelector(SELECTORS.editor)) {\n      ink(t(\"no_editor\"), \"rd-diary\");\n      return;\n    }",
+    name: "沒有輸入框可送時不把字還給使用者（吞字）",
+    find: "      pen.value += (pen.value && \"\\n\") + raw;\n",
+    replace: "",
+  },
+  {
+    name: "先檢查網址才拿走這一則（剛放回的排隊文字被清掉）",
+    edits: [
+      { find: "    pen.value = \"\"; // 先拿走這一則：checkUrl 可能把排隊的文字放回輸入框，那些要留著\n", replace: "" },
+      { find: "    const hidden = overlay.classList", replace: "    pen.value = \"\";\n    const hidden = overlay.classList" },
+    ],
+  },
+  {
+    name: "送出失敗時排隊的訊息無聲消失",
+    find: "      busy = false;\n      unqueue();\n",
+    replace: "      busy = false;\n      queued.length = 0;\n",
+  },
+  {
+    name: "放回好幾句後輸入框不長高",
+    find: "      pen.value = queued.concat(pen.value || []).join(\"\\n\");\n      fitPen();\n",
+    replace: "      pen.value = queued.concat(pen.value || []).join(\"\\n\");\n",
+  },
+  {
+    name: "日記重新顯示時不補算輸入框高度",
+    find: "  function startIntro() {\n    fitPen();\n",
+    replace: "  function startIntro() {\n",
+  },
+  {
+    name: "不認平台側邊欄的點擊（閒置的新對話頁內容鋪進既有對話）",
+    find: "    historyTarget = link.pathname;\n",
+    replace: "",
+  },
+  {
+    name: "只認直接點在連結上（點到連結裡的文字就漏掉）",
+    find: "e.target.closest && e.target.closest(\"a[href]\")",
+    replace: "e.target.matches(\"a[href]\") && e.target",
   },
   {
     name: "220 拍逾時失去 !streaming（思考中被誤判無回應）",

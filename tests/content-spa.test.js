@@ -908,6 +908,104 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
     h.cleanup();
   });
 
+  // 換頁後、網址監看還沒輪到就按 Enter：這時才把排隊的文字放回輸入框，不得被這次的清空一併清掉。
+  for (const typed of ["新打的", ""]) {
+    it(`回合中排了一句、切走後立刻按 Enter（輸入框${typed ? "有字" : "是空的"}）：排隊的文字留在輸入框`, () => {
+      const { h, go, clicks } = slowSwapPlatform({ swapAfter: 0 });
+      h.clock.tick(2110);
+      h.type("第一則");
+      h.clock.tick(500);
+      h.type("排隊的");
+      go("/chat/b", "b");
+      h.clock.tick(50);
+      h.type(typed);
+      assert.strictEqual(h.pen().value, "排隊的");
+      h.clock.tick(20000);
+      assert.deepEqual(h.insertedTexts(), typed ? ["第一則", "新打的"] : ["第一則"]);
+      assert.deepEqual(clicks, typed ? ["a", "b"] : ["a"]);
+      assert.strictEqual(h.pen().value, "排隊的");
+      h.cleanup();
+    });
+  }
+
+  it("回合中排了一句、離開到 /settings 後立刻按 Enter：兩句都留在輸入框", () => {
+    const { h } = slowSwapPlatform({ swapAfter: 0 });
+    h.clock.tick(2110);
+    h.type("第一則");
+    h.clock.tick(500);
+    h.type("排隊的");
+    h.nav("/settings");
+    h.type("新打的");
+    h.clock.tick(5000);
+    assert.deepEqual(h.insertedTexts(), ["第一則"]);
+    assert.strictEqual(h.pen().value, "排隊的\n新打的");
+    h.cleanup();
+  });
+
+  it("載入中寫了兩句、目的地沒有輸入框：第一句送出失敗，第二句放回輸入框", () => {
+    const { h, go } = slowSwapPlatform({ swapAfter: 1000 });
+    h.clock.tick(2110);
+    go("/chat/b", "b");
+    h.clock.tick(100);
+    h.type("第一句");
+    h.type("第二句");
+    h.clock.tick(950); // 剛換上 b
+    h.page.host.querySelectorAll('[contenteditable="true"]').forEach((e) => e.remove());
+    h.clock.tick(20000);
+    assert.deepEqual(h.insertedTexts(), []);
+    assert.deepEqual(h.feedTexts(), ["b 問", "b 答", "第一句", zh.no_editor]);
+    assert.strictEqual(h.pen().value, "第二句");
+    h.cleanup();
+  });
+
+  for (const how of ["切到別的對話", "闔上再翻回"]) {
+    it(`${how}時放回好幾句：輸入框跟著長高`, () => {
+      const { h, go } = slowSwapPlatform({ swapAfter: 2000 });
+      Object.defineProperty(h.pen(), "scrollHeight", {
+        get() { return h.isHidden() ? 0 : 30 * this.value.split("\n").length; },
+      });
+      h.clock.tick(2110);
+      go("/chat/b", "b");
+      h.clock.tick(100);
+      ["一", "二", "三"].forEach((x) => h.type(x));
+      if (how === "切到別的對話") {
+        go("/chat/c", "c");
+        h.clock.tick(700);
+      } else {
+        h.click(h.doc.getElementById("rd-close"));
+        h.clock.tick(1000);
+        h.click(h.reopenBtn());
+      }
+      assert.strictEqual(h.pen().value, "一\n二\n三");
+      assert.strictEqual(h.pen().style.height, "90px");
+      h.cleanup();
+    });
+  }
+
+  for (const closed of [false, true]) {
+    it(`新對話頁上已有訊息且閒置、從平台側邊欄點既有對話、晚 3 秒才換上（日記${closed ? "闔著，再翻回" : "開著"}）：不得鋪上前一段`, () => {
+      const { h, go } = slowSwapPlatform({ url: "https://claude.ai/new", first: "new", swapAfter: 3000 });
+      const link = h.page.addHistoryLink("/chat/b", "乙");
+      const label = h.doc.createElement("span");
+      link.appendChild(label);
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        go("/chat/b", "b");
+      });
+      h.clock.tick(2110);
+      h.page.addUserMsg("臨時問");
+      h.page.addResponse("臨時答");
+      if (closed) h.click(h.doc.getElementById("rd-close"));
+      h.clock.tick(3000);
+      h.click(label);
+      h.clock.tick(1000);
+      if (closed) h.click(h.reopenBtn());
+      h.clock.tick(20000);
+      assert.deepEqual(h.feedTexts(), ["b 問", "b 答"]);
+      h.cleanup();
+    });
+  }
+
   it("在 /settings 時平台先換好下一個對話、才改網址：一到就鋪上，不得白等到過期", () => {
     const { h, go } = slowSwapPlatform({ swapAfter: 0 });
     h.clock.tick(2110);
