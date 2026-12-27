@@ -691,7 +691,7 @@ const MUTATIONS = [
   },
   {
     name: "平台把字改回去也當成寫進去了（字不見，或送出舊草稿）",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
     replace: "const ours = sameText(now, text) || (box === ed && now === wrote);",
   },
   {
@@ -701,8 +701,8 @@ const MUTATIONS = [
   },
   {
     name: "平台整理過格式的同一句認不出來（永遠送不出去）",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
-    replace: "const ours = now === squash(text) || (box === ed && now === wrote && now !== was);",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
+    replace: "const ours = now === squash(text) || (box === ed && now === wrote && (now !== was || again));",
   },
   {
     name: "平台晚一點才放進來又沒收下，不還給使用者",
@@ -715,24 +715,44 @@ const MUTATIONS = [
     replace: "        // 還是",
   },
   {
-    name: "空的輸入框也算寫進去了",
-    find: "return !!inBox && (",
-    replace: "return (",
+    name: "整句都是符號時，別的符號也當成同一句",
+    find: "return inBox === squash(text) || (!!tidied && [tidied, words(text)].includes(words(inBox)));",
+    replace: "return inBox === squash(text) || [tidied, words(text)].includes(words(inBox));",
   },
   {
     name: "清單記號不剝掉（整理過格式的同一句認不出來）",
-    find: "text.replace(/^\\s*(\\d+[.)]|[-*+]|#{1,6}|>)\\s+/gm, \"\")",
-    replace: "text",
+    find: "      .replace(/^[\\s>]*(\\d+[.)]|[-*+]|#{1,6})\\s+(\\[x\\]\\s)?/gim, \"\")",
+    replace: "",
   },
   {
-    name: "粗體記號不剝掉（整理過格式的同一句認不出來）",
-    find: "squash(s).replace(/[*_`~]/g, \"\")",
-    replace: "squash(s)",
+    name: "記號不剝掉（整理過格式的同一句認不出來）",
+    find: "s.replace(/[^\\p{L}\\p{N}]/gu, \"\")",
+    replace: "s.replace(/\\s+/g, \"\")",
+  },
+  {
+    name: "程式碼圍欄不剝掉（整理過格式的同一句認不出來）",
+    find: "      .replace(/^\\s*```.*$/gm, \"\")\n",
+    replace: "",
+  },
+  {
+    name: "連結網址不剝掉（整理過格式的同一句認不出來）",
+    find: "      .replace(/\\[([^\\]\\n]*)\\]\\([^)\\s]*\\)/g, \"$1\")\n",
+    replace: "",
+  },
+  {
+    name: "不記上次寫入的樣子（認不出的同一句重送不出去）",
+    find: "if (wrote !== was) lastWrite = { text, wrote };",
+    replace: "",
+  },
+  {
+    name: "別的句子也沿用上次寫入的樣子（送出上一句）",
+    find: "lastWrite.text === text && ",
+    replace: "",
   },
   {
     name: "舊草稿包含這一句就照送（送出舊草稿）",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
-    replace: "const ours = now.includes(squash(text)) || (box === ed && now === wrote && now !== was);",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
+    replace: "const ours = now.includes(squash(text)) || (box === ed && now === wrote && (now !== was || again));",
   },
   {
     name: "一般載入也重放一次（剛放回的字被清掉）",
@@ -761,23 +781,23 @@ const MUTATIONS = [
   },
   {
     name: "輸入框被換成別的草稿仍按送出鍵",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
-    replace: "const ours = sameText(now, text) || (box !== ed || now === wrote && now !== was);",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
+    replace: "const ours = sameText(now, text) || (box !== ed || now === wrote && (now !== was || again));",
   },
   {
     name: "同一個輸入框的內容被換成別的草稿仍按送出鍵",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
-    replace: "const ours = sameText(now, text) || (box === ed && now !== was);",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
+    replace: "const ours = sameText(now, text) || (box === ed && (now !== was || again));",
   },
   {
     name: "輸入框被換掉一律不送（字有跟過去也不送）",
-    find: "const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);",
-    replace: "const ours = box === ed && (sameText(now, text) || (now === wrote && now !== was));",
+    find: "const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));",
+    replace: "const ours = box === ed && (sameText(now, text) || (now === wrote && (now !== was || again)));",
   },
   {
     name: "平台自動整理格式後就認不出是自己寫的（永遠送不出去）",
-    find: "      wrote = squash(ed.textContent);\n      overlay",
-    replace: "      overlay",
+    find: "      wrote = squash(ed.textContent);\n      if (wrote",
+    replace: "      if (wrote",
   },
   {
     name: "輸入框清空時沒看頁面上是不是已經送出（同一句又放回）",

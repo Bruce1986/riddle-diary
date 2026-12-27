@@ -1653,6 +1653,70 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  // 平台把字整理成別的樣子、又沒收下：那句留在平台的輸入框，還給使用者後重送，內容與寫之前一樣
+  for (const [text, tidied] of [
+    ["牛奶 -> 起司", "牛奶 → 起司"],
+    ["```js\nlet a;\n```", "let a;"],
+    ["看[說明](https://example.com/a_b)", "看說明"],
+    ["> - 牛奶", "牛奶"],
+    ["- [x] 牛奶", "牛奶"],
+    ["牛奶 (c)", "牛奶 ©"], // 認不出是同一句的，靠上次寫入的樣子
+  ]) for (const reload of [false, true]) {
+    if (reload && text.includes("(c)")) continue;
+    it(`平台整理成「${tidied}」又沒收下，${reload ? "重新整理後" : ""}重送「${text.replace(/\n/g, " ")}」送得出去`, async () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, blocked: !reload, drafts: { "/chat/a": reload ? tidied : "" } });
+      p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        Promise.resolve().then(() => { p.editor().textContent = tidied; });
+        return true;
+      };
+      const send = async () => {
+        p.h.type(text);
+        await new Promise((resolve) => setImmediate(resolve));
+        p.h.clock.tick(45000);
+      };
+      p.h.clock.tick(1000);
+      if (!reload) {
+        await send();
+        assert.strictEqual(p.h.pen().value, text);
+        p.blocked = false;
+      }
+      await send();
+      assert.deepEqual(p.sent, [["/chat/a", tidied]]);
+      p.h.cleanup();
+    });
+  }
+
+  it("上一句沒收下、還留在平台輸入框，改寫別的句子卻沒寫進去：不得送出上一句", async () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
+    p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    await new Promise((resolve) => setImmediate(resolve));
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.blocked = false;
+    p.h.doc.execCommand = () => true;
+    p.h.type("第二句");
+    await new Promise((resolve) => setImmediate(resolve));
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第二句");
+    p.h.cleanup();
+  });
+
+  it("整句都是符號、平台換成別的符號（舊草稿）：不得送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.doc.execCommand = () => { p.h.win.setTimeout(() => { p.editor().textContent = "😀"; }, 20); return true; };
+    p.h.clock.tick(1000);
+    p.h.type("👍");
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "👍");
+    p.h.cleanup();
+  });
+
   it("只有格式記號的字（***）被平台清空：不得當成寫進去了", () => {
     const p = livePlatform({ url: "/chat/a", convs: A });
     p.h.doc.execCommand = () => true;
