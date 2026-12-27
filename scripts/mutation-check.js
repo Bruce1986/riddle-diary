@@ -148,7 +148,7 @@ const MUTATIONS = [
   },
   {
     name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
-    find: "if (known.path === oldKey) known.path = pageKey(location);",
+    find: "if (known.path === oldKey || isNewPage(known.path.split(\"?\")[0])) known.path = pageKey(location);",
     replace: "",
   },
   {
@@ -183,7 +183,7 @@ const MUTATIONS = [
   },
   {
     name: "鋪上對話後節點不改記成目前路徑（平台沿用節點時翻回要白等到過期）",
-    find: "rememberNodes(nodes, false);",
+    find: "已換新\n    rememberNodes(nodes, false);",
     replace: "rememberNodes(nodes, true);",
   },
   {
@@ -395,8 +395,8 @@ const MUTATIONS = [
   },
   {
     name: "平台換掉輸入框時當成已送出",
-    find: "        if (unsent !== mine || !ed.isConnected) return;\n",
-    replace: "        if (!ed.isConnected) sent();\n        if (unsent !== mine) return;\n",
+    find: "        if (ed.isConnected && cleared()) {",
+    replace: "        if (!ed.isConnected || cleared()) {",
   },
   {
     name: "等不到回覆、其實沒送出時照送下一則",
@@ -475,8 +475,8 @@ const MUTATIONS = [
   },
   {
     name: "Enter 後只看一次輸入框清空了沒",
-    find: "        else setTimeout(confirm, 100);\n",
-    replace: "",
+    find: "        setTimeout(confirm, 100);\n      };",
+    replace: "      };",
   },
   {
     name: "Enter 後沒有立刻看輸入框（收下後馬上切走，同一句又放回）",
@@ -485,13 +485,43 @@ const MUTATIONS = [
   },
   {
     name: "輸入框晚一點才清空就當成已送出（其實是換頁時換了內容，丟字）",
-    find: "if (cleared() && newUserMessages(mine).length) sent();",
-    replace: "if (cleared()) sent();",
+    find: "          if (!unsure || newUserMessages(mine).length) return sent();",
+    replace: "          return sent();",
+  },
+  {
+    name: "清空後一律要看到訊息才算送出（已送出的字又放回）",
+    find: "          unsure = unsure || !!recentMove;",
+    replace: "          unsure = true;",
+  },
+  {
+    name: "剛換頁時的疑慮過了就忘（換頁清空輸入框 15 秒後當成已送出，丟字）",
+    find: "          unsure = unsure || !!recentMove;",
+    replace: "          unsure = !!recentMove;",
+  },
+  {
+    name: "首訊轉址時只改記最近一個網址的節點（平台改過參數，下一句空等 15 秒）",
+    find: " || isNewPage(known.path.split(\"?\")[0])) known.path",
+    replace: ") known.path",
+  },
+  {
+    name: "新對話頁等到逾時後不改記節點（每次翻開都再等 15 秒）",
+    find: "        rememberNodes(nodes, false);\n      } else {",
+    replace: "      } else {",
+  },
+  {
+    name: "換掉輸入框後就不看訊息出現了沒（切走時同一句又放回）",
+    find: "        if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來\n",
+    replace: "",
+  },
+  {
+    name: "上一頁有訊息也當成分不出換好了沒（已送出的字又放回）",
+    find: "recentMove = lastRenderedNodes.size ? null : setTimeout",
+    replace: "recentMove = setTimeout",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",
-    find: "        checkUrl();\n        if (unsent !== mine || !ed.isConnected) return;\n",
-    replace: "        if (unsent !== mine || !ed.isConnected) return;\n",
+    find: "        checkUrl();\n        if (unsent !== mine) return;\n",
+    replace: "        if (unsent !== mine) return;\n",
   },
   {
     name: "輸入框被換成別的草稿仍按送出鍵",

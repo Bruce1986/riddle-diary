@@ -144,6 +144,7 @@
   // 只增不減，每次 resetState（換頁、闔上、停用）加一：讓非同步的後續步驟認得「自己那一回合已經不算數」，
   // 不再收尾、不送排隊的訊息。已經寫進平台輸入框的那一則不看它（闔上日記時仍要送出），看 unsent。
   let resetSeq = 0;
+  let recentMove = null; // 有值＝從空白頁來到新對話頁還不到 15 秒，看不出平台換上新頁的輸入框了沒（見 confirm）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -565,11 +566,15 @@
       // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的。
       // 日記闔著、停用或還沒建立時也要改（在平台上聊了第一則才翻回）。
       lastRenderedNodes.forEach((known) => {
-        if (known.path === oldKey) known.path = pageKey(location);
+        // 平台可能先改過新對話頁的參數，第一則訊息記在更早那個網址名下
+        if (known.path === oldKey || isNewPage(known.path.split("?")[0])) known.path = pageKey(location);
       });
       trackVisibleNodes(); // 剛出現、還沒記過的（第一則和它的回覆）也是這個對話的
     } else if (isNewPage(location.pathname)) {
       rememberNewNodes(oldKey); // 來到新對話頁，這裡不會有訊息：沒記過的節點都是上一頁留下的
+      clearTimeout(recentMove);
+      // 上一頁有訊息的話，startIntro 會等它們消失才送，那時已經換好了
+      recentMove = lastRenderedNodes.size ? null : setTimeout(() => { recentMove = null; }, 15000);
     }
     // 既有對話只改參數、或平台自己改新對話頁的路徑（例如 / → /new）不算切走，排隊的訊息留著。
     // 新對話頁之間只要參數不同就算切走：無痕／臨時對話整段都停在新對話頁，只差參數
@@ -841,7 +846,10 @@
         if (pen) pen.focus();
         trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
         if (trackStreamingTimer) return; // 那時才算鋪好
-      } else if (inConvo) {
+      } else if (!inConvo) {
+        // 等到逾時還在的，就是這一頁自己的（無痕對話聊過後平台改了參數）；不改記的話每次翻開都要再等
+        rememberNodes(nodes, false);
+      } else {
         // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
         // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
         ink(t("load_fail"), "rd-diary");
@@ -1242,15 +1250,21 @@
           })
         )
       );
-      // 輸入框當場清空就是收下了。晚一點才清空的，可能只是換頁時換了內容，頁面上還要多出使用者的訊息才算。
+      // 輸入框清空就是收下了。剛來到新對話頁時例外：平台可能這時才換上新頁的內容，
+      // 晚一點才清空的，頁面上還要多出使用者的訊息才算。
       // 其他情形（或輸入框被換掉）當成沒送出，切走或逾時會還給使用者
       const cleared = () => !ed.textContent.trim();
       if (cleared()) return sent();
+      let unsure = false;
       const confirm = () => {
         checkUrl();
-        if (unsent !== mine || !ed.isConnected) return;
-        if (cleared() && newUserMessages(mine).length) sent();
-        else setTimeout(confirm, 100);
+        if (unsent !== mine) return;
+        if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
+        if (ed.isConnected && cleared()) {
+          unsure = unsure || !!recentMove;
+          if (!unsure || newUserMessages(mine).length) return sent();
+        }
+        setTimeout(confirm, 100);
       };
       setTimeout(confirm, 100);
     };
