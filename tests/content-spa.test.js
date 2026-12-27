@@ -1561,6 +1561,64 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  it("Enter 沒被收下、平台清空舊輸入框再換上新的：不得當成已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    const old = p.editor();
+    old.addEventListener("keydown", () => {
+      p.h.win.setTimeout(() => { old.textContent = ""; }, 50);
+      p.swap("/chat/a", 50);
+    });
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("Enter 送出後 0.7 秒才清空輸入框，畫面上的訊息又和原文不同：仍認得已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("1. 牛奶");
+    p.editor().addEventListener("keydown", () => {
+      p.h.win.setTimeout(() => { p.editor().textContent = ""; p.h.page.addUserMsg("牛奶"); p.reply("一 答"); }, 700);
+    });
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("暫時路徑上點了別的對話、平台還沒換過去又點目前這個：排隊的字不得送進別的對話", () => {
+    const current = "/c/local-chatgpt%3A11111111-2222-3333-4444-555555555555";
+    const other = "/c/" + "b".repeat(24);
+    const h = createHarness({
+      url: "https://chatgpt.com/",
+      beforeLoad: (_w, page) => {
+        page.addEditor().id = "prompt-textarea";
+        page.addSendBtn().setAttribute("data-testid", "send-button");
+      },
+    });
+    h.clock.tick(5000);
+    h.type("第一則");
+    h.clock.tick(500);
+    const toOther = h.page.addHistoryLink(other, "乙");
+    const toCurrent = h.page.addHistoryLink(current, "本頁");
+    toOther.addEventListener("click", (e) => { e.preventDefault(); h.win.setTimeout(() => h.nav(other), 1000); });
+    toCurrent.addEventListener("click", (e) => e.preventDefault());
+    h.nav(current);
+    h.clock.tick(800);
+    h.type("排隊");
+    h.click(toOther);
+    h.clock.tick(300);
+    h.click(toCurrent);
+    h.clock.tick(900);
+    h.page.addResponse("乙答").inner.setAttribute("data-message-author-role", "assistant");
+    h.clock.tick(30000);
+    assert.strictEqual(h.insertedTexts().length, 1);
+    assert.strictEqual(h.pen().value, "排隊");
+    h.cleanup();
+  });
+
   it("Enter 沒被收下、平台自己從 / 換到 /new 時清空輸入框：不得當成已送出", () => {
     const p = livePlatform({ url: "/", button: false, onEnter: "ignore", reuse: true });
     p.h.clock.tick(1000);
@@ -1630,22 +1688,24 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
-  it("等選字時換了對話：新對話鋪好之前寫的字要排隊，不得送進舊畫面", () => {
-    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
-    p.h.clock.tick(1000);
-    p.h.type("第一句");
-    p.h.type("第二句");
-    const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
-    ime("compositionstart");
-    p.reply("一 答");
-    p.h.clock.tick(20000);
-    p.go("/chat/b", 3000);
-    p.h.clock.tick(900);
-    ime("compositionend");
-    p.h.type("第三句");
-    p.h.clock.tick(20000);
-    assert.ok(!p.sent.some(([path, text]) => path === "/chat/a" && text !== "第一句"), JSON.stringify(p.sent));
-    p.h.cleanup();
+  it("等選字時換了對話：不論何時選完字，接著寫的字都不得送進舊畫面", () => {
+    for (let at = 0; at <= 1300; at += 50) {
+      const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.type("第二句");
+      const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
+      ime("compositionstart");
+      p.reply("一 答");
+      p.h.clock.tick(20000);
+      p.go("/chat/b", 3000);
+      p.h.clock.tick(at);
+      ime("compositionend");
+      p.h.type("第三句");
+      p.h.clock.tick(20000);
+      assert.ok(!p.sent.some(([path, text]) => path === "/chat/a" && text !== "第一句"), `換頁後 ${at}ms：${JSON.stringify(p.sent)}`);
+      p.h.cleanup();
+    }
   });
 
   it("回覆寫完時焦點不在任何輸入框：回到日記", () => {

@@ -380,6 +380,26 @@ const MUTATIONS = [
     replace: "      return sent();\n",
   },
   {
+    name: "點目前這個對話，蓋掉剛點過的目標（排隊的字送錯對話）",
+    find: " || link.pathname === location.pathname) return;",
+    replace: ") return;",
+  },
+  {
+    name: "舊輸入框清空後被換掉，仍當成已送出",
+    find: "        if (ed.isConnected && cleared()) {",
+    replace: "        if (cleared()) {",
+  },
+  {
+    name: "很晚才清空時不看頁面上的新訊息（已送出的又放回日記）",
+    find: "if (!unsure || newUserMessages(mine).length) return sent();",
+    replace: "if (!unsure) return sent();",
+  },
+  {
+    name: "等選字時換了對話，重置後仍收尾（送錯對話）",
+    find: "checkUrl(); if (seq === resetSeq) settle();",
+    replace: "checkUrl(); settle();",
+  },
+  {
     name: "平台換掉輸入框時當成已送出",
     find: "        if (ed.isConnected && cleared()) {",
     replace: "        if (!ed.isConnected || cleared()) {",
@@ -957,7 +977,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
 }
 
 const [part, parts] = (process.argv[2] || "1/1").split("/").map(Number);
-if (!(part >= 1 && part <= parts)) {
+if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= parts)) {
   console.error("✖ 分份要寫成 第幾份/共幾份，例如 1/4");
   process.exit(2);
 }

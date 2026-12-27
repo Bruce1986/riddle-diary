@@ -563,7 +563,7 @@
   document.addEventListener("click", (e) => {
     checkUrl(); // 上次網址監看之後才出現的節點也補記（開新對話的可能是按鈕，不是連結）
     const link = e.target.closest && e.target.closest("a[href]");
-    if (!link || !isConversationPath(link.pathname)) return;
+    if (!link || !isConversationPath(link.pathname) || link.pathname === location.pathname) return; // 點目前這個不算，別蓋掉剛點過的目標
     historyTarget = link.pathname;
   }, true);
 
