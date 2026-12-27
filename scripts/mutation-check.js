@@ -660,6 +660,11 @@ const MUTATIONS = [
     replace: "if (unsent !== mine && current !== mine) return;",
   },
   {
+    name: "不到 3 秒就回完，收尾前不看有沒有收下（字不見）",
+    find: "      if (current && current.look) current.look();",
+    replace: "      ",
+  },
+  {
     name: "輸入框沒清空就當成沒收，不看頁面上的新訊息",
     find: "(left === wrote || sameText(left, text)) && !newUserMessages(mine).length;",
     replace: "(left === wrote || sameText(left, text));",
@@ -686,8 +691,8 @@ const MUTATIONS = [
   },
   {
     name: "換了網址還看眼前的畫面，把沒收下的那句當成已送出（切走時丟字）",
-    find: "      if (location.href === lastUrl) {\n        const box",
-    replace: "      {\n        const box",
+    find: "      if (location.href !== lastUrl) return;\n      const box",
+    replace: "      const box",
   },
   {
     name: "只在 3 秒時看一次有沒有收下（更晚才失敗時丟字）",
@@ -776,7 +781,7 @@ const MUTATIONS = [
   },
   {
     name: "已判定沒收下，切走時又拿別的對話來比（那裡有同一句就丟字）",
-    find: "        mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比\n",
+    find: "      mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比\n",
     replace: "",
   },
   {

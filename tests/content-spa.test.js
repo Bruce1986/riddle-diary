@@ -1757,6 +1757,55 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  for (const next of [null, "第二句"]) {
+    it(`平台沒收下、馬上回一則短短的錯誤（${next ? "有排隊的下一句" : "只有一句"}）：字要回到日記`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
+      p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      if (next) p.h.type(next);
+      p.h.clock.tick(200);
+      p.h.page.addStopBtn();
+      p.h.clock.tick(500);
+      p.h.page.removeStopBtn();
+      p.reply("錯誤");
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, next ? "第一句\n第二句" : "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  it("字被別的方式送出（例如按住 Enter），過了一會兒訊息才出現：歸還前要再看一次頁面", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.doc.execCommand = (_c, _u, value) => {
+      p.editor().textContent = value;
+      p.h.win.setTimeout(() => { p.editor().textContent = ""; }, 10);
+      p.h.win.setTimeout(() => p.h.page.addUserMsg(value), 2000);
+      return true;
+    };
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("回覆不到 3 秒就寫完：排隊的下一句馬上送", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.type("第二句");
+    p.h.clock.tick(200);
+    p.h.page.addStopBtn();
+    p.h.clock.tick(500);
+    p.h.page.removeStopBtn();
+    p.reply("好");
+    p.h.clock.tick(2200);
+    assert.deepEqual(p.sent.map(([, text]) => text), ["第一句", "第二句"]);
+    p.h.cleanup();
+  });
+
   it("上一句沒收下、還留在平台輸入框，改寫別的句子卻沒寫進去：不得送出上一句", async () => {
     const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
     p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;

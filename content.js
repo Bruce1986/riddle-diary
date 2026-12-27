@@ -1281,20 +1281,23 @@
     });
     // 看起來送出了，不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
     // 頁面上也沒有新訊息，就當成沒送出。看到本回合結束為止：平台可能只是慢，也可能更晚才失敗、把字放回去
+    const look = () => {
+      // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
+      if (location.href !== lastUrl) return;
+      const box = document.querySelector(SELECTORS.editor);
+      const left = box ? squash(box.textContent) : "";
+      const refused = !!left && (left === wrote || sameText(left, text)) && !newUserMessages(mine).length;
+      unsent = refused ? mine : null;
+      mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
+    };
     const watch = () => {
       if (unsent !== mine && (current !== mine || phase !== "turn")) return;
-      // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
-      if (location.href === lastUrl) {
-        const box = document.querySelector(SELECTORS.editor);
-        const left = box ? squash(box.textContent) : "";
-        const refused = !!left && (left === wrote || sameText(left, text)) && !newUserMessages(mine).length;
-        unsent = refused ? mine : null;
-        mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
-      }
+      look();
       setTimeout(watch, 100);
     };
     const sent = () => {
       if (unsent === mine) unsent = null;
+      mine.look = look;
       setTimeout(watch, 3000);
     };
     const trySend = () => {
@@ -1421,6 +1424,7 @@
     const after = () => {
       checkUrl(); // 要在 settle 之前：首訊轉址靠 phase 認出是同一回合，否則排隊的訊息會被清掉
       if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
+      if (current && current.look) current.look(); // 不到 3 秒就回完（例如平台沒收、只回一句錯誤）：還沒看過有沒有收下
       settle();
       const pen = overlay && overlay.querySelector("#rd-pen");
       if (pen && phase === "idle") pen.focus();
