@@ -127,7 +127,6 @@
   // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
   let unsent = null;
   let current = null; // 本回合這一則，送出後仍記著
-  let lastWrite = null; // 上次寫進平台輸入框的：原文與平台整理過格式的樣子
   let overlay = null;
   let fontsInjected = false;
   // 進行中的計時器（換頁時需清除，避免舊對話的回應/輪詢寫進新對話）
@@ -451,6 +450,13 @@
 
   function squash(text) {
     return text.replace(/\s+/g, "");
+  }
+
+  // 平台輸入框裡的（去掉空白後）是不是使用者寫的那句。平台可能把清單、標題、粗體等記號整理掉
+  function sameText(inBox, text) {
+    const plain = (s) => squash(s).replace(/[*_`~]/g, "");
+    return !!inBox && (inBox === squash(text) ||
+      plain(inBox) === plain(text.replace(/^\s*(\d+[.)]|[-*+]|#{1,6}|>)\s+/gm, "")));
   }
 
   // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了
@@ -1234,8 +1240,6 @@
     }
     ed.focus();
     const was = squash(ed.textContent);
-    // 上次沒送出的同一句，被平台整理過格式後還留在輸入框：再寫一次本來就會長得一樣
-    const again = !!lastWrite && lastWrite.text === text && lastWrite.wrote === was;
     let inserted = false;
     try {
       // 用 Selection API 精確選取「編輯器內部」的內容再覆寫，避免 execCommand("selectAll")
@@ -1262,14 +1266,9 @@
     const mine = unsent;
     // 寫進去之後的樣子，按送出鍵前用來認出內容被平台換掉了沒。編輯器可能隨即整理格式
     // （例如「1. 」轉成清單），所以整理完再記一次
-    let wrote;
-    const noteWrote = () => {
-      wrote = squash(ed.textContent);
-      if (wrote !== was) lastWrite = { text, wrote };
-    };
-    noteWrote();
+    let wrote = squash(ed.textContent);
     Promise.resolve().then(() => {
-      noteWrote();
+      wrote = squash(ed.textContent);
       overlay.querySelector("#rd-pen").focus(); // 等 focusin 的計時器才還，這之間按的鍵會混進這一則
     });
     // 看起來送出了，不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
@@ -1296,18 +1295,15 @@
       // 輸入框或裡面的字被平台換掉：按下去送的是別的草稿。這一則稍後會還給使用者
       const box = ed.isConnected ? ed : document.querySelector(SELECTORS.editor);
       const now = box ? squash(box.textContent) : "";
-      if (now !== squash(text)) {
-        // 還是寫之前的樣子：沒寫進去（平台改回去了），或平台晚一點才放進來
-        const unwritten = now === was && !again;
-        if (unwritten && attempts++ < 10) {
-          setTimeout(trySend, 50);
-          return;
-        }
-        if (unwritten || box !== ed || now !== wrote) {
-          if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
-          return;
-        }
+      const ours = sameText(now, text) || (box === ed && now === wrote && now !== was);
+      if (!ours) {
+        if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
+        if (appearedOnPage(mine)) return sent();
+        // 還是寫之前的樣子：可能晚一點才放進來，等一下；一直沒有就是沒寫進去（平台改回去了）
+        if ((!now || now === was) && attempts++ < 10) setTimeout(trySend, 50);
+        return;
       }
+      wrote = now;
       const btn = document.querySelector(SELECTORS.sendBtn);
       if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
         btn.click();

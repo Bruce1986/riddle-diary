@@ -1605,23 +1605,80 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
-  it("平台會整理格式（1. 轉成清單），上次沒送出的同一句還留在輸入框：重寫照樣送得出去", () => {
-    const p = livePlatform({ url: "/chat/a", convs: A });
-    p.h.doc.execCommand = (_c, _u, value) => { p.editor().textContent = value.replace("1. ", ""); return true; };
+  it("平台晚 0.2 秒才把字放進輸入框、又沒收下：那句要回到日記", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
+    p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
+    p.h.doc.execCommand = (_c, _u, value) => {
+      p.h.win.setTimeout(() => { p.editor().textContent = value; }, 200);
+      return true;
+    };
     p.h.clock.tick(1000);
-    p.blocked = true;
-    p.h.doc.querySelector('[data-testid="send-button"]').disabled = true;
-    p.h.type("1. 牛奶");
-    p.h.clock.tick(300);
-    p.h.click(p.h.doc.getElementById("rd-close"));
-    p.h.click(p.h.reopenBtn());
-    p.h.clock.tick(5000);
-    assert.strictEqual(p.h.pen().value, "1. 牛奶");
-    p.sendable();
-    p.h.type("1. 牛奶");
-    p.h.clock.tick(2000);
-    assert.deepEqual(p.sent, [["/chat/a", "牛奶"]]);
+    p.h.type("第一句");
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
     p.h.cleanup();
+  });
+
+  // 平台會整理格式時，輸入框裡的字和使用者寫的不一樣
+  const tidy = (p, delay) => {
+    p.h.doc.execCommand = (_c, _u, value) => {
+      const done = () => { p.editor().textContent = value.replace(/^(1\.|-|#) /gm, "").replace(/\*\*/g, ""); };
+      p.editor().textContent = value;
+      if (delay === undefined) done();
+      else p.h.win.setTimeout(done, delay);
+      return true;
+    };
+  };
+  for (const text of ["1. 牛奶", "- 牛奶", "# **牛奶**"]) {
+    it(`平台會整理格式，輸入框裡已經留著同一句：「${text}」照樣送得出去`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, drafts: { "/chat/a": "牛奶" } });
+      tidy(p);
+      p.h.clock.tick(1000);
+      p.h.type(text);
+      p.h.clock.tick(2000);
+      assert.deepEqual(p.sent, [["/chat/a", "牛奶"]]);
+      p.h.cleanup();
+    });
+  }
+  for (const delay of [0, 20]) {
+    it(`平台晚 ${delay}ms 才整理格式：照樣送得出去`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      tidy(p, delay);
+      p.h.clock.tick(1000);
+      p.h.type("1. 牛奶");
+      p.h.clock.tick(2000);
+      assert.deepEqual(p.sent, [["/chat/a", "牛奶"]]);
+      p.h.cleanup();
+    });
+  }
+
+  it("只有格式記號的字（***）被平台清空：不得當成寫進去了", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.doc.execCommand = () => true;
+    p.h.clock.tick(1000);
+    p.h.type("***");
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "***");
+    p.h.cleanup();
+  });
+
+  it("訊息已由別的方式送出（例如按住 Enter），0.5 秒內就切走：不得又放回", () => {
+    for (const at of [60, 200, 400, 600]) {
+      const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+      p.h.clock.tick(1000);
+      const btn = p.h.doc.querySelector('[data-testid="send-button"]');
+      p.h.type("第一句");
+      btn.disabled = true;
+      p.h.clock.tick(20);
+      p.editor().dispatchEvent(new p.h.win.KeyboardEvent("keydown", { key: "Enter" }));
+      p.h.clock.tick(at - 20);
+      p.go("/chat/b", 100);
+      p.h.clock.tick(5000);
+      assert.strictEqual(p.sent.length, 1);
+      assert.strictEqual(p.h.pen().value, "", `${at}ms`);
+      p.h.cleanup();
+    }
   });
 
   it("popup 關掉人設：新對話第一則只送使用者寫的字", () => {
@@ -1934,18 +1991,18 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
-  it("平台編輯器寫入後馬上自動整理格式（例如轉成清單）：照常送出", async () => {
+  it("平台編輯器寫入後馬上自動整理成別的樣子（例如箭頭符號）：照常送出", async () => {
     const p = livePlatform({ url: "/chat/a", convs: A });
     p.h.doc.execCommand = (_c, _u, value) => {
       p.editor().textContent = value;
-      Promise.resolve().then(() => { p.editor().textContent = value.replace(/^\d+\. /gm, ""); });
+      Promise.resolve().then(() => { p.editor().textContent = value.replace("->", "→"); });
       return true;
     };
     p.h.clock.tick(1000);
-    p.h.type("1. 牛奶");
+    p.h.type("牛奶 -> 起司");
     await new Promise((resolve) => setImmediate(resolve));
     p.h.clock.tick(1000);
-    assert.deepEqual(p.sent, [["/chat/a", "牛奶"]]);
+    assert.deepEqual(p.sent, [["/chat/a", "牛奶 → 起司"]]);
     p.h.cleanup();
   });
 
