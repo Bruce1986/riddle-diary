@@ -1471,6 +1471,343 @@ describe("換頁後、目的地的內容還沒鋪好", () => {
   }
 });
 
+// 會記得每個對話內容的小平台：送出的字真的進到哪個對話、日記輸入框剩什麼，都看得到。
+// 使用者寫的每一句，要嘛在寫的那個對話出現剛好一次，要嘛回到日記輸入框。
+describe("寫下的字：送進當時的對話剛好一次，或回到日記輸入框", () => {
+  function livePlatform({ url, convs = {}, drafts = {}, button = true, blocked = false, chatgpt = false, onEnter = "send" }) {
+    const sent = [];
+    let cur = url;
+    let swapId = 0;
+    let editor;
+    const p = { sent, blocked, onSend: () => {} };
+    const mark = (node, role) => { if (chatgpt) node.setAttribute("data-message-author-role", role); };
+    const add = (page, role, text) =>
+      mark(role === "user" ? page.addUserMsg(text) : page.addResponse(text).inner, role);
+    const send = () => {
+      const text = editor.textContent;
+      if (!text || p.blocked) return;
+      sent.push([cur, text.split("\n\n").pop()]);
+      editor.textContent = "";
+      add(h.page, "user", text);
+      p.onSend(sent.length);
+    };
+    const mount = (page) => {
+      page.host.innerHTML = "";
+      (convs[cur] || []).forEach((text, i) => add(page, i % 2 ? "assistant" : "user", text));
+      editor = page.addEditor();
+      if (chatgpt) editor.id = "prompt-textarea";
+      editor.textContent = drafts[cur] || "";
+      editor.addEventListener("keydown", () => { if (onEnter === "send") send(); });
+      if (!button) return;
+      const btn = page.addSendBtn();
+      btn.setAttribute("data-testid", "send-button");
+      btn.disabled = p.blocked;
+      btn.addEventListener("click", send);
+    };
+    const h = createHarness({
+      url: (chatgpt ? "https://chatgpt.com" : "https://claude.ai") + url,
+      beforeLoad: (win, page) => mount(page),
+    });
+    h.doc.execCommand = (_c, _u, value) => { editor.textContent = value; return true; };
+    const swap = (path, delay = 0) => {
+      const id = ++swapId;
+      h.win.setTimeout(() => { if (id === swapId) { cur = path; mount(h.page); } }, delay);
+    };
+    return Object.assign(p, {
+      h,
+      swap,
+      go(path, delay) { h.nav(path); swap(path, delay); },
+      reply: (text) => add(h.page, "assistant", text),
+      editor: () => editor,
+      sendable() { p.blocked = false; h.doc.querySelectorAll("#host-fixture button").forEach((b) => { b.disabled = false; }); },
+    });
+  }
+  const A = { "/chat/a": ["a 問", "a 答"] };
+
+  it("還在等送出鍵能按時闔上再翻回：文字回到輸入框，之後不會自己送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(60);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(20);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(320); // 內容重鋪好，這時還在重試按送出鍵
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.sendable();
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("剛寫完、平台把 / 改成 /new 並換上有舊草稿的輸入框：文字回到輸入框，不得送出舊草稿", () => {
+    const p = livePlatform({ url: "/", drafts: { "/new": "舊草稿" } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(20);
+    p.go("/new");
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("剛寫完、平台換掉輸入框但字有跟過去：照常送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, drafts: { "/chat/a": "第一句" } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.swap("/chat/a");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("送不出去時網址只多了參數：文字回到輸入框", () => {
+    const p = livePlatform({ url: "/new", blocked: true });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    p.h.nav("/new?x=1");
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("Enter 送出後平台馬上轉址、換掉輸入框：不得又放回，下一句照送", () => {
+    const p = livePlatform({ url: "/new", button: false });
+    p.onSend = (n) => {
+      if (n > 1) return;
+      p.h.win.setTimeout(() => {
+        p.h.nav("/chat/n1");
+        p.editor().remove();
+        p.h.page.addEditor();
+      }, 30);
+      p.h.win.setTimeout(() => p.reply("第一句的回覆"), 2000);
+    };
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1500);
+    p.h.type("第二句");
+    p.h.clock.tick(12000);
+    assert.strictEqual(p.h.pen().value, "");
+    assert.deepEqual(p.sent[0], ["/new", "第一句"]);
+    assert.ok(p.h.feedTexts().includes("第二句"));
+    p.h.cleanup();
+  });
+
+  it("Enter 送出後馬上切到別的對話：不得又放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    while (!p.sent.length) p.h.clock.tick(5);
+    p.go("/chat/b");
+    p.h.clock.tick(3000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("Enter 沒收下，頁面上本來就有同一句話：不得當成已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("a 問");
+    p.h.clock.tick(1000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(50);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(1000);
+    assert.strictEqual(p.h.pen().value, "a 問");
+    p.h.cleanup();
+  });
+
+  it("還沒按到送出鍵就切到別的對話，那裡剛好有同一句話：不得當成已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["繼續", "b 答"] }, blocked: true });
+    p.h.clock.tick(1000);
+    p.h.type("繼續");
+    p.h.clock.tick(20);
+    p.go("/chat/b");
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "繼續");
+    p.h.cleanup();
+  });
+
+  it("Enter 送出、平台晚一點才清空輸入框：回覆寫完後不得又放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.editor().addEventListener("keydown", () => {
+      p.h.win.setTimeout(() => { p.editor().textContent = ""; }, 200);
+      p.h.win.setTimeout(() => p.reply("回覆"), 1000);
+    }, { once: true });
+    p.h.type("第一句");
+    p.h.clock.tick(12000);
+    assert.ok(p.h.feedTexts().includes("回覆"));
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("Enter 後平台晚一點才收下、同時換掉輸入框：看不到它清空，但話已在頁面上，不得又放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    const old = p.editor();
+    old.addEventListener("keydown", () => {
+      p.h.win.setTimeout(() => {
+        old.remove();
+        p.h.page.addUserMsg("第一句");
+        p.h.page.addEditor();
+      }, 30);
+      p.h.win.setTimeout(() => p.reply("回覆"), 1000);
+    }, { once: true });
+    p.h.type("第一句");
+    p.h.clock.tick(12000);
+    assert.ok(p.h.feedTexts().includes("回覆"));
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("Enter 沒收下就切走，平台沿用同一個輸入框並清空：文字回到輸入框", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(710);
+    p.h.nav("/chat/b");
+    p.editor().textContent = "";
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  for (const [chatgpt, from, home, elsewhere] of [
+    [false, "/chat/a", "/new", "/project/p1"],
+    [true, "/c/66666666-2222-3333-4444-555555555555", "/", "/g/g-abc"],
+  ]) {
+    it(`新對話頁載入中寫的字，馬上改去 ${elsewhere}：不得送到那裡`, () => {
+      const p = livePlatform({ url: from, convs: { [from]: ["a 問", "a 答"] }, chatgpt });
+      p.h.clock.tick(1000);
+      p.go(home, 2000);
+      p.h.clock.tick(900);
+      p.h.type("第一句");
+      p.h.clock.tick(300);
+      p.go(elsewhere);
+      p.h.clock.tick(20000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  it("剛寫完就去有舊草稿的專案頁：不得按那裡的送出鍵", () => {
+    const p = livePlatform({ url: "/new", drafts: { "/project/p1": "舊草稿" } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(20);
+    p.go("/project/p1");
+    p.h.clock.tick(3000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("ChatGPT 暫時路徑還在生成時排隊的字，改開新對話：不得送進新對話", () => {
+    const p = livePlatform({ url: "/", chatgpt: true });
+    p.onSend = () => p.h.win.setTimeout(() => {
+      p.h.nav("/c/local-chatgpt%3A11111111-2222-3333-4444-555555555555");
+      p.h.page.addStopBtn().setAttribute("data-testid", "stop-button");
+    }, 600);
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(2500);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(200);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(300);
+    p.h.type("第二句");
+    p.h.clock.tick(300);
+    p.h.page.removeStopBtn();
+    p.go("/");
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, [["/", "第一句"]]);
+    assert.strictEqual(p.h.pen().value, "第二句");
+    p.h.cleanup();
+  });
+
+  it("ChatGPT 的 GPT 對話之間切換：寫的字立刻送出，不等 15 秒", () => {
+    const gpt = (n) => `/g/g-abc/c/${String(n).repeat(8)}-2222-3333-4444-555555555555`;
+    const p = livePlatform({
+      url: gpt(1),
+      convs: { [gpt(1)]: ["一問", "一答"], [gpt(2)]: ["二問", "二答"] },
+      chatgpt: true,
+    });
+    p.h.clock.tick(1000);
+    p.go(gpt(2));
+    p.h.clock.tick(3000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent, [[gpt(2), "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("剛送出就按瀏覽器上一頁、平台 2 秒後才換畫面：期間寫的字送進上一頁那個對話", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.go("/new");
+    p.h.clock.tick(3000);
+    p.h.type("第一句");
+    p.h.clock.tick(100);
+    p.h.win.history.back();
+    p.h.clock.tick(10);
+    assert.strictEqual(p.h.win.location.pathname, "/chat/a", "夾具應真的回到上一頁");
+    p.swap("/chat/a", 2000);
+    p.h.clock.tick(800);
+    p.h.type("第二句");
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, [["/new", "第一句"], ["/chat/a", "第二句"]]);
+    p.h.cleanup();
+  });
+
+  it("按瀏覽器上一頁時平台同步換好畫面：不得誤認成舊的而空等", () => {
+    let onPop;
+    const h = createHarness({
+      url: "https://claude.ai/chat/a",
+      beforeLoad: (win, page) => {
+        win.addEventListener("popstate", () => onPop());
+        page.addEditor();
+        page.addUserMsg("a 問");
+        page.addResponse("a 答");
+      },
+    });
+    h.clock.tick(1000);
+    h.nav("/chat/b");
+    h.page.clearMessages();
+    h.page.addUserMsg("b 問");
+    h.page.addResponse("b 答");
+    h.clock.tick(3000);
+    onPop = () => {
+      h.page.clearMessages();
+      h.page.addUserMsg("a 問");
+      h.page.addResponse("a 答");
+    };
+    h.win.history.back();
+    h.clock.tick(3000);
+    assert.deepEqual(h.feedTexts(), ["a 問", "a 答"]);
+    h.cleanup();
+  });
+
+  it("平台用按鈕（不是連結）開新對話、剛出現的訊息還留在畫面上：不得把下一句送進上一個對話", () => {
+    const p = livePlatform({ url: "/project/p1" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(100);
+    p.h.click(p.h.doc.body);
+    p.go("/project/p2", 2000);
+    p.h.clock.tick(900);
+    p.h.type("第二句");
+    p.h.clock.tick(6000);
+    assert.deepEqual(p.sent, [["/project/p1", "第一句"], ["/project/p2", "第二句"]]);
+    p.h.cleanup();
+  });
+});
+
 describe("闔上／翻回 與 staleness 生命週期", () => {
   it("同一對話闔上→翻回：立即重鋪（不得誤判 stale 等 15 秒）", () => {
     const h = createHarness({

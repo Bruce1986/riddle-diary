@@ -93,7 +93,7 @@ const MUTATIONS = [
   },
   {
     name: "切對話前不記眼前的訊息節點（平台慢換頁時把舊對話鋪進新對話）",
-    find: "    trackVisibleNodes(); // 上次網址監看之後才出現的節點也補記\n",
+    find: "    checkUrl(); // 上次網址監看之後才出現的節點也補記（開新對話的可能是按鈕，不是連結）\n",
     replace: "",
   },
   {
@@ -113,7 +113,7 @@ const MUTATIONS = [
   },
   {
     name: "送出重試期間切走仍照按（送出另一個對話的草稿）",
-    find: "      if (seq !== leftSeq) return; // 別去按另一個對話的送出鍵（那裡可能有草稿）\n",
+    find: "      if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）\n",
     replace: "",
   },
   {
@@ -128,8 +128,8 @@ const MUTATIONS = [
   },
   {
     name: "按送出鍵前沒先檢查網址（監看還沒輪到時送出另一個對話的草稿）",
-    find: "      checkUrl();\n      if (seq !== leftSeq)",
-    replace: "      if (seq !== leftSeq)",
+    find: "      checkUrl();\n      if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）\n",
+    replace: "      if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）\n",
   },
   {
     name: "回合收尾前沒先檢查網址（監看還沒輪到時把排隊訊息送進別的對話）",
@@ -138,13 +138,13 @@ const MUTATIONS = [
   },
   {
     name: "平台自己改網址也算切走（剛寫的第一則訊息漏送）",
-    find: "(pickedFromHistory || !wasNonConvo || !onOverlayPath())) leave();",
-    replace: "true) leave();",
+    find: " || (isNewPage(oldPath) && isNewPage(location.pathname));",
+    replace: ";",
   },
   {
     name: "從新對話頁點歷史面板切走不算切走（送出另一個對話的草稿）",
-    find: "(pickedFromHistory || !wasNonConvo || !onOverlayPath())) leave();",
-    replace: "(!wasNonConvo || !onOverlayPath())) leave();",
+    find: "if (!samePlace && !becameConvo) leave();",
+    replace: "if (!samePlace && !(wasNonConvo && intoConvo)) leave();",
   },
   {
     name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
@@ -158,18 +158,18 @@ const MUTATIONS = [
   },
   {
     name: "同一個對話只換 query 也算切走（剛寫的訊息漏送）",
-    find: "if (location.pathname !== oldPath && (pickedFromHistory",
-    replace: "if ((pickedFromHistory",
+    find: "const samePlace = location.pathname === oldPath || (",
+    replace: "const samePlace = (",
   },
   {
     name: "不經面板換到別的對話不算切走（送出另一個對話的草稿）",
-    find: "(pickedFromHistory || !wasNonConvo || !onOverlayPath())) leave();",
-    replace: "(pickedFromHistory || !onOverlayPath())) leave();",
+    find: "if (!samePlace && !becameConvo) leave();",
+    replace: "if (!samePlace && (wasNonConvo || !intoConvo || pickedFromHistory) && !becameConvo) leave();",
   },
   {
     name: "離開對話頁不算切走（按下那一頁的送出鍵）",
-    find: "(pickedFromHistory || !wasNonConvo || !onOverlayPath())) leave();",
-    replace: "(pickedFromHistory || (!wasNonConvo && onOverlayPath()))) leave();",
+    find: "if (!samePlace && !becameConvo) leave();",
+    replace: "if (!samePlace && !becameConvo && onOverlayPath()) leave();",
   },
   {
     name: "既有對話忙碌中換頁也當成首訊轉址（排隊訊息送進別的對話）",
@@ -283,13 +283,13 @@ const MUTATIONS = [
   },
   {
     name: "瀏覽器上一頁當成平台轉址（排隊訊息送進別的對話）",
-    find: "    if (e.isTrusted && isConversationPath(location.pathname)) historyTarget = location.pathname;\n",
+    find: "    if (isConversationPath(location.pathname)) historyTarget = location.pathname;\n",
     replace: "",
   },
   {
     name: "平台自己發的假 popstate 也當成使用者離開",
-    find: "    if (e.isTrusted && isConversationPath",
-    replace: "    if (isConversationPath",
+    find: "    if (!e.isTrusted) return;\n",
+    replace: "",
   },
   {
     name: "輪詢時不記眼前的節點（逐字寫上去的回合換頁後被鋪進別的對話）",
@@ -360,8 +360,8 @@ const MUTATIONS = [
   },
   {
     name: "寫進平台輸入框、還沒按到送出鍵就切走，文字不還給使用者",
-    find: "    leftSeq++;\n    takeBackUnsent();\n",
-    replace: "    leftSeq++;\n",
+    find: "    takeBackUnsent();\n    unqueue();\n",
+    replace: "    unqueue();\n",
   },
   {
     name: "切走時排隊的訊息留在佇列（闔上期間換頁不會放回輸入框）",
@@ -370,7 +370,7 @@ const MUTATIONS = [
   },
   {
     name: "人設沒送出去卻當成帶過了",
-    find: "    if (unsent.persona) personaSent = false; // 人設也沒送出去\n",
+    find: "    if (mine.persona) personaSent = false; // 人設也沒送出去\n",
     replace: "",
   },
   {
@@ -390,7 +390,7 @@ const MUTATIONS = [
   },
   {
     name: "改用 Enter 送出後一律當成已送出",
-    find: "        if (ed.textContent.trim()) setTimeout(confirm, 300);\n        else sent();\n",
+    find: "        if (ed.textContent.trim()) setTimeout(confirm, 100);\n        else sent();\n",
     replace: "        sent();\n",
   },
   {
@@ -400,8 +400,8 @@ const MUTATIONS = [
   },
   {
     name: "等不到回覆、其實沒送出時照送下一則",
-    find: "      if (unsent) { takeBackUnsent(); giveBack(); } else settle();\n",
-    replace: "      settle();\n",
+    find: "    if (takeBackUnsent()) return giveBack();\n",
+    replace: "",
   },
   {
     name: "首訊轉址時沒記過的節點不算這個對話的（馬上開新對話會送回來）",
@@ -410,12 +410,12 @@ const MUTATIONS = [
   },
   {
     name: "來到新對話頁時沒記過的節點不算舊的（送進上一個對話）",
-    find: "    } else if (!intoConvo && onOverlayPath()) {",
+    find: "    } else if (isNewPage(location.pathname)) {",
     replace: "    } else if (false) {",
   },
   {
     name: "設定頁上先換好的下一個對話被當成舊的",
-    find: "    } else if (!intoConvo && onOverlayPath()) {",
+    find: "    } else if (isNewPage(location.pathname)) {",
     replace: "    } else if (!intoConvo) {",
   },
   {
@@ -437,6 +437,66 @@ const MUTATIONS = [
     name: "新對話頁上不等平台生成完",
     find: " || (!inConvo && !!document.querySelector(SELECTORS.stopBtn));",
     replace: ";",
+  },
+  {
+    name: "在 GPT 對話之間切換，把剛換好的訊息當成舊的（空等 15 秒）",
+    find: "    } else if (isNewPage(location.pathname)) {",
+    replace: "    } else if (!intoConvo && onOverlayPath()) {",
+  },
+  {
+    name: "改去 GPT、專案頁不算切走（排隊的字送到那裡）",
+    find: " || (isNewPage(oldPath) && isNewPage(location.pathname));",
+    replace: " || (wasNonConvo && !intoConvo);",
+  },
+  {
+    name: "按上一頁時不補記剛出現的訊息（送進上一頁以外的對話）",
+    find: "    if (location.href !== lastUrl) rememberNewNodes(new URL(lastUrl).pathname);\n",
+    replace: "",
+  },
+  {
+    name: "上一頁的監聽比平台晚（換好的畫面被當成舊的）",
+    find: "rememberNewNodes(new URL(lastUrl).pathname);\n  }, true);",
+    replace: "rememberNewNodes(new URL(lastUrl).pathname);\n  });",
+  },
+  {
+    name: "Enter 送出後馬上換掉輸入框，同一句又放回",
+    find: "if (!mine || appearedOnPage(mine)) return false;",
+    replace: "if (!mine) return false;",
+  },
+  {
+    name: "還沒按 Enter 就看頁面上有沒有同一句",
+    find: "    return entered && Array",
+    replace: "    return Array",
+  },
+  {
+    name: "頁面上本來就有同一句，當成已送出",
+    find: "!before.has(node) && ",
+    replace: "",
+  },
+  {
+    name: "Enter 後只看一次輸入框清空了沒",
+    find: "        if (ed.textContent.trim()) setTimeout(confirm, 100);\n        else sent();\n",
+    replace: "        if (!ed.textContent.trim()) sent();\n",
+  },
+  {
+    name: "Enter 後沒有立刻看輸入框（收下後馬上切走，同一句又放回）",
+    find: "      confirm(); // 立刻先看一次：收下後馬上切走，就再也看不到這個輸入框了\n",
+    replace: "      setTimeout(confirm, 50);\n",
+  },
+  {
+    name: "Enter 後看輸入框前沒先檢查網址",
+    find: "        checkUrl();\n        if (unsent !== mine || !ed.isConnected) return;\n",
+    replace: "        if (unsent !== mine || !ed.isConnected) return;\n",
+  },
+  {
+    name: "輸入框被換成別的草稿仍按送出鍵",
+    find: "      if (box !== ed && !(box && squash(box.textContent).includes(squash(text)))) return;\n",
+    replace: "",
+  },
+  {
+    name: "輸入框被換掉一律不送（字有跟過去也不送）",
+    find: "      if (box !== ed && !(box && squash(box.textContent).includes(squash(text)))) return;\n",
+    replace: "      if (box !== ed) return;\n",
   },
   {
     name: "送出失敗後停在回合中",
