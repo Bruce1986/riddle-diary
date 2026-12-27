@@ -443,6 +443,7 @@
     const mine = unsent;
     unsent = null;
     if (!mine || appearedOnPage(mine)) return false;
+    current = null; // 已經還了，別再盯（整頁離開後可能按上一頁還原，本回合還在）
     queued.unshift(mine.text);
     if (mine.persona) personaSent = false; // 人設也沒送出去
     return true;
@@ -1331,6 +1332,7 @@
         beats++;
         checkUrl();
         if (unsent !== mine) return;
+        if (location.href !== lastUrl) return; // 擴充失效、認不出換頁：眼前可能是別的對話，不拿它來判斷，之後還給使用者
         if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
         if (ed.isConnected && cleared()) {
           const unsure = recentMove || beats > 5;

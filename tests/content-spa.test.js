@@ -1870,6 +1870,37 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  it("平台沒收、擴充又剛失效就切走：目的地清空輸入框、出現別的訊息，不得當成已送出", () => {
+    for (const reuse of [false, true]) {
+      const p = livePlatform({ url: "/new", convs: { "/chat/a": ["a 問", "a 答"] }, blocked: true, onEnter: "ignore", reuse });
+      p.h.clock.tick(5000);
+      p.h.type("第一句");
+      p.h.clock.tick(4000);
+      p.h.win.chrome.runtime.id = undefined;
+      p.go("/chat/a", 0);
+      p.h.clock.tick(90000);
+      assert.strictEqual(p.h.pen().value, "第一句", `沿用 ${reuse}`);
+      p.h.cleanup();
+    }
+  });
+
+  it("平台沒收、整頁離開後按上一頁還原：那一句只還一次", () => {
+    for (const elsewhere of [false, true]) { // 在另一頁已經把還回來的字送出去了
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.clock.tick(1000);
+      p.blocked = true;
+      p.h.type("第一句");
+      p.h.clock.tick(5000);
+      p.h.win.dispatchEvent(new p.h.win.Event("pagehide"));
+      assert.strictEqual(p.h.win.sessionStorage.getItem("rd_pen"), "第一句");
+      if (elsewhere) p.h.win.sessionStorage.removeItem("rd_pen");
+      p.h.win.dispatchEvent(Object.assign(new p.h.win.Event("pageshow"), { persisted: true }));
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, elsewhere ? "" : "第一句");
+      p.h.cleanup();
+    }
+  });
+
   it("按了送出鍵平台卻沒收，切到剛好有同一句話的對話：文字回到輸入框", () => {
     for (let at = 5000; at < 5700; at += 100) {
       const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["謝謝", "b 答"] } });

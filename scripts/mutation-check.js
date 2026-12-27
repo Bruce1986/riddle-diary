@@ -664,6 +664,16 @@ const MUTATIONS = [
     replace: "",
   },
   {
+    name: "還給使用者後仍盯著那一句（按上一頁還原後又還一次）",
+    find: "    current = null; // 已經還了，別再盯（整頁離開後可能按上一頁還原，本回合還在）\n",
+    replace: "",
+  },
+  {
+    name: "擴充失效後切走，仍拿目的地的畫面判斷送出了沒（丟字）",
+    find: "        if (location.href !== lastUrl) return; // 擴充失效、認不出換頁：眼前可能是別的對話，不拿它來判斷，之後還給使用者\n",
+    replace: "",
+  },
+  {
     name: "Enter 後看輸入框前沒先檢查網址",
     find: "        checkUrl();\n        if (unsent !== mine) return;\n",
     replace: "        if (unsent !== mine) return;\n",
