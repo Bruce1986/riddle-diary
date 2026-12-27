@@ -1574,6 +1574,56 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     return next;
   }
 
+  for (const button of [true, false]) for (const draft of ["", "舊草稿"]) {
+    it(`平台把寫進去的字改回${draft || "空的"}（${button ? "有送出鍵" : "只能按 Enter"}）：不得送出，字要回到日記`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, button, drafts: { "/chat/a": draft } });
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        Promise.resolve().then(() => { p.editor().textContent = draft; });
+        p.editor().textContent = draft; // 假時鐘不等 microtask，直接還原
+        return true;
+      };
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  it("平台晚 0.2 秒才把字放進輸入框：等它放好才送，不得送出舊草稿", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, drafts: { "/chat/a": "舊草稿" } });
+    p.h.doc.execCommand = (_c, _u, value) => {
+      p.h.win.setTimeout(() => { p.editor().textContent = value; }, 200);
+      return true;
+    };
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(2000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("平台會整理格式（1. 轉成清單），上次沒送出的同一句還留在輸入框：重寫照樣送得出去", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.doc.execCommand = (_c, _u, value) => { p.editor().textContent = value.replace("1. ", ""); return true; };
+    p.h.clock.tick(1000);
+    p.blocked = true;
+    p.h.doc.querySelector('[data-testid="send-button"]').disabled = true;
+    p.h.type("1. 牛奶");
+    p.h.clock.tick(300);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "1. 牛奶");
+    p.sendable();
+    p.h.type("1. 牛奶");
+    p.h.clock.tick(2000);
+    assert.deepEqual(p.sent, [["/chat/a", "牛奶"]]);
+    p.h.cleanup();
+  });
+
   it("popup 關掉人設：新對話第一則只送使用者寫的字", () => {
     const h = createHarness({ url: "https://claude.ai/new", beforeLoad: (_w, page) => { page.addEditor(); page.addSendBtn(); } });
     h.chrome.fire({ rd_persona: { newValue: false } });

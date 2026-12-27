@@ -690,9 +690,24 @@ const MUTATIONS = [
     replace: "(phase !== \"turn\")",
   },
   {
+    name: "平台把字改回去也當成寫進去了（字不見，或送出舊草稿）",
+    find: "const unwritten = now === was && !again;",
+    replace: "const unwritten = false;",
+  },
+  {
+    name: "平台晚一點才把字放進來，不等就放棄",
+    find: "if (unwritten && attempts++ < 10) {",
+    replace: "if (false) {",
+  },
+  {
+    name: "上次沒送出的同一句還留在輸入框，重寫就送不出去",
+    find: "const unwritten = now === was && !again;",
+    replace: "const unwritten = now === was;",
+  },
+  {
     name: "舊草稿包含這一句就照送（送出舊草稿）",
-    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
-    replace: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    find: "      if (now !== squash(text)) {\n        // 還是",
+    replace: "      if (!now.includes(squash(text))) {\n        // 還是",
   },
   {
     name: "一般載入也重放一次（剛放回的字被清掉）",
@@ -721,22 +736,22 @@ const MUTATIONS = [
   },
   {
     name: "輸入框被換成別的草稿仍按送出鍵",
-    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
-    replace: "if (box === ed && now !== wrote && !now.includes(squash(text))) {",
+    find: "if (unwritten || box !== ed || now !== wrote) {",
+    replace: "if (unwritten || (box === ed && now !== wrote)) {",
   },
   {
     name: "同一個輸入框的內容被換成別的草稿仍按送出鍵",
-    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
-    replace: "if (box !== ed && !now.includes(squash(text))) {",
+    find: "if (unwritten || box !== ed || now !== wrote) {",
+    replace: "if (unwritten || box !== ed) {",
   },
   {
     name: "輸入框被換掉一律不送（字有跟過去也不送）",
-    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
-    replace: "if (!(box === ed && now === wrote)) {",
+    find: "      if (now !== squash(text)) {\n        // 還是",
+    replace: "      if (now !== squash(text) || box !== ed) {\n        // 還是",
   },
   {
     name: "平台自動整理格式後就認不出是自己寫的（永遠送不出去）",
-    find: "      wrote = squash(ed.textContent);\n      overlay",
+    find: "      noteWrote();\n      overlay",
     replace: "      overlay",
   },
   {

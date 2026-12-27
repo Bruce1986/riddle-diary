@@ -137,6 +137,7 @@ function makePage(win) {
       const ed = doc.createElement("div");
       ed.className = "ProseMirror";
       ed.setAttribute("contenteditable", "true");
+      ed.tabIndex = 0; // jsdom 不把 contenteditable 當成可聚焦
       host.appendChild(ed);
       return ed;
     },
@@ -297,7 +298,14 @@ function createHarness(options = {}) {
     let failNext = execCommand === "failOnce";
     win.document.execCommand = (cmd, _ui, val) => {
       if (failNext) { failNext = false; return false; }
-      if (cmd === "insertText") insertedTexts.push(String(val));
+      if (cmd === "insertText") {
+        insertedTexts.push(String(val));
+        const ed = win.document.activeElement; // content.js 寫入前會先 focus 平台輸入框
+        ed.textContent = String(val);
+        // 平台收下後清空：按送出鍵或 Enter
+        ed.addEventListener("keydown", () => { ed.textContent = ""; }, { once: true });
+        page.host.addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") ed.textContent = ""; });
+      }
       return true;
     };
   } else if (execCommand === "fail") {
