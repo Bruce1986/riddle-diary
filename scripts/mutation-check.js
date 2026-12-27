@@ -400,6 +400,41 @@ const MUTATIONS = [
     replace: "checkUrl(); settle();",
   },
   {
+    name: "關掉人設仍前置人設",
+    find: "state.persona && !personaSent && !inExistingConvo",
+    replace: "!personaSent && !inExistingConvo",
+  },
+  {
+    name: "沒帶人設的那句沒送出，也當成人設還沒送（無痕對話重複前置）",
+    find: "if (mine.persona) personaSent = false;",
+    replace: "personaSent = false;",
+  },
+  {
+    name: "日記的按鈕拿不到焦點（鍵盤無法操作）",
+    find: " && active && active.closest(SELECTORS.editor)) {",
+    replace: " && active) {",
+  },
+  {
+    name: "記過的節點不清掉（剛來到新對話頁時清空，誤當成已送出）",
+    find: "    lastRenderedNodes = new Map();\n    nodes.forEach(",
+    replace: "    nodes.forEach(",
+  },
+  {
+    name: "換到非對話頁也補建日記",
+    find: "    if (!overlay) {\n      if (state.enabled && onOverlayPath()) {",
+    replace: "    if (!overlay) {\n      if (state.enabled) {",
+  },
+  {
+    name: "停用中進到對話頁沒有翻回按鈕",
+    find: "      } else if (!state.enabled && onOverlayPath()) {\n        ensureReopenButton();\n        updateReopenVisibility();\n      }\n      return;",
+    replace: "      }\n      return;",
+  },
+  {
+    name: "排隊時的提示沒換成「回覆中」",
+    find: "      queued.push(text);\n      pen.placeholder = t(\"pen_placeholder_busy\");",
+    replace: "      queued.push(text);",
+  },
+  {
     name: "平台換掉輸入框時當成已送出",
     find: "        if (ed.isConnected && cleared()) {",
     replace: "        if (!ed.isConnected || cleared()) {",

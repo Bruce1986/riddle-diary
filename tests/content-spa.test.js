@@ -44,6 +44,31 @@ describe("啟動與 URL 監看", () => {
     h.cleanup();
   });
 
+  it("初載於 /settings，換到別的非對話頁：不建 overlay", () => {
+    const h = createHarness({ url: "https://claude.ai/settings" });
+    h.nav("/login");
+    h.clock.tick(700);
+    assert.equal(h.overlay(), null);
+    h.cleanup();
+  });
+
+  it("停用中初載於 /settings：進對話頁才出現翻回按鈕，回到 /settings 就不顯示", () => {
+    const h = createHarness({ url: "https://claude.ai/settings", enabled: false });
+    h.nav("/chat/abc");
+    h.clock.tick(700);
+    assert.equal(h.overlay(), null);
+    assert.ok(h.reopenBtn().classList.contains("rd-visible"));
+    h.click(h.reopenBtn());
+    h.clock.tick(1000);
+    h.click(h.doc.getElementById("rd-close"));
+    h.clock.tick(700);
+    assert.ok(h.reopenBtn().classList.contains("rd-visible"));
+    h.nav("/settings");
+    h.clock.tick(700);
+    assert.ok(!h.reopenBtn().classList.contains("rd-visible"));
+    h.cleanup();
+  });
+
   it("停用狀態啟動於對話頁：不建 overlay，顯示翻回按鈕", () => {
     const h = createHarness({ enabled: false });
     assert.equal(h.overlay(), null);
@@ -1548,6 +1573,91 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     next.clock.tick(1000);
     return next;
   }
+
+  it("popup 關掉人設：新對話第一則只送使用者寫的字", () => {
+    const h = createHarness({ url: "https://claude.ai/new", beforeLoad: (_w, page) => { page.addEditor(); page.addSendBtn(); } });
+    h.chrome.fire({ rd_persona: { newValue: false } });
+    h.clock.tick(5000);
+    h.type("第一句");
+    h.clock.tick(1000);
+    assert.deepEqual(h.insertedTexts(), ["第一句"]);
+    h.cleanup();
+  });
+
+  it("無痕對話第二句沒送出、放回後重寫：不得再前置一次人設", () => {
+    const p = livePlatform({ url: "/new?incognito" });
+    const written = [];
+    const exec = p.h.doc.execCommand;
+    p.h.doc.execCommand = (c, u, value) => { written.push(value); return exec(c, u, value); };
+    p.h.clock.tick(5000);
+    p.h.type("第一句");
+    p.h.clock.tick(500);
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    p.h.doc.querySelector('[data-testid="send-button"]').disabled = true;
+    p.h.type("第二句");
+    p.h.clock.tick(500);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "第二句");
+    p.sendable();
+    p.h.type("第二句");
+    p.h.clock.tick(1000);
+    assert.ok(written[0].length > "第一句".length); // 第一句有人設
+    assert.deepEqual(written.slice(1).filter((t) => t !== "第二句"), []);
+    p.h.cleanup();
+  });
+
+  it("日記開著時，只有平台輸入框的焦點會被拿回來：日記的按鈕仍可用鍵盤操作", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.editor().focus();
+    p.h.clock.tick(10);
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    const close = p.h.doc.getElementById("rd-close");
+    close.tabIndex = 0;
+    close.focus();
+    p.h.clock.tick(10);
+    assert.strictEqual(p.h.doc.activeElement, close);
+    p.h.cleanup();
+  });
+
+  it("從對話來到新對話頁，平台之後又從 / 換到 /new 時清空輸入框：不得當成已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore", reuse: true });
+    p.h.clock.tick(1000);
+    p.go("/", 100);
+    p.h.clock.tick(5000);
+    p.go("/new", 1850);
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("等回覆時輸入框的提示是「回覆中」，換語言也一樣；寫完就換回來", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(500);
+    assert.match(p.h.pen().placeholder, /正在回覆/);
+    p.h.chrome.fire({ language: { newValue: "en" } });
+    assert.match(p.h.pen().placeholder, /replying/);
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    assert.match(p.h.pen().placeholder, /Write here/);
+    p.h.chrome.fire({ language: { newValue: "zh_TW" } });
+    assert.match(p.h.pen().placeholder, /在此落筆/);
+    p.go("/chat/b", 3000); // 內容還沒鋪好時寫的字會排隊，提示也是「回覆中」
+    p.h.clock.tick(1000);
+    p.h.type("第二句");
+    assert.match(p.h.pen().placeholder, /正在回覆/);
+    p.h.chrome.fire({ language: { newValue: "en" } });
+    assert.match(p.h.pen().placeholder, /replying/);
+    p.h.cleanup();
+  });
 
   it("Enter 沒被收下、平台隨即換上空的輸入框：不得當成已送出", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
