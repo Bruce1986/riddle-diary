@@ -1808,6 +1808,30 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  it("寫進平台後馬上還焦點，不等計時器：這時按的鍵不得混進送出的句子", async () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.editor().tabIndex = 0;
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    await Promise.resolve();
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.cleanup();
+  });
+
+  it("日記出現前平台就把焦點放在自己的輸入框：開場白還在寫就能落筆", () => {
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win, page) => {
+        const ed = page.addEditor();
+        ed.tabIndex = 0;
+        ed.focus();
+        win.sessionStorage.setItem("rd_skipcover", "1");
+      },
+    });
+    assert.strictEqual(h.doc.activeElement, h.pen());
+    h.cleanup();
+  });
+
   it("輪到排隊的那句時使用者正在選字：等選完才送，不打斷組字", () => {
     const p = livePlatform({ url: "/chat/a", convs: A });
     p.h.clock.tick(1000);

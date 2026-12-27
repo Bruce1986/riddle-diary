@@ -538,7 +538,7 @@
 
   // 點了通往別的對話的連結（平台側邊欄，或日記的歷史面板代點）也是。只記目標、不在這裡重置：
   // 平台不一定真的換頁，等網址變成目標，才由 checkUrl 放棄進行中的回合並重鋪。
-  // 日記開著時，焦點不該留在被蓋住的平台輸入框（sendToClaude 借用過、或平台自己拿走），
+  // 日記開著時，焦點不該留在被蓋住的平台輸入框（例如平台送出後自己拿走），
   // 否則使用者接著寫的字會打進看不見的地方，下一次送出時被蓋掉
   document.addEventListener("focusin", () => {
     setTimeout(() => {
@@ -849,6 +849,7 @@
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
     phase = "loading";
+    pen.focus(); // 平台可能早就把焦點放在自己的輸入框，等開場白寫完才拿回來會漏掉先打的字
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白
     const inConvo = PLATFORM.isExistingConversationPath(location.pathname);
     if (!inConvo) {
@@ -1246,7 +1247,10 @@
     // 寫進去之後的樣子，按送出鍵前用來認出內容被平台換掉了沒。編輯器可能隨即整理格式
     // （例如「1. 」轉成清單），所以整理完再記一次
     let wrote = squash(ed.textContent);
-    Promise.resolve().then(() => { wrote = squash(ed.textContent); });
+    Promise.resolve().then(() => {
+      wrote = squash(ed.textContent);
+      overlay.querySelector("#rd-pen").focus(); // 等 focusin 的計時器才還，這之間按的鍵會混進這一則
+    });
     const sent = () => { if (unsent === mine) unsent = null; };
     const trySend = () => {
       checkUrl();

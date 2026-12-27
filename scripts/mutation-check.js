@@ -574,6 +574,16 @@ const MUTATIONS = [
     replace: "setTimeout(settle, 100);",
   },
   {
+    name: "寫進平台後晚一步才還焦點（正在打的字混進送出的句子）",
+    find: "      overlay.querySelector(\"#rd-pen\").focus(); // 等 focusin",
+    replace: "      // 等 focusin",
+  },
+  {
+    name: "日記出現時不拿焦點（開場白寫完前打的字不見）",
+    find: "    pen.focus(); // 平台可能早就",
+    replace: "    // 平台可能早就",
+  },
+  {
     name: "Enter 後看輸入框前沒先檢查網址",
     find: "        checkUrl();\n        if (unsent !== mine) return;\n",
     replace: "        if (unsent !== mine) return;\n",
@@ -595,8 +605,8 @@ const MUTATIONS = [
   },
   {
     name: "平台自動整理格式後就認不出是自己寫的（永遠送不出去）",
-    find: "    Promise.resolve().then(() => { wrote = squash(ed.textContent); });\n",
-    replace: "",
+    find: "      wrote = squash(ed.textContent);\n      overlay",
+    replace: "      overlay",
   },
   {
     name: "輸入框清空時沒看頁面上是不是已經送出（同一句又放回）",
