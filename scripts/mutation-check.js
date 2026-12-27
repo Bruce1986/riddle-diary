@@ -525,18 +525,53 @@ const MUTATIONS = [
   },
   {
     name: "翻開新的一頁前沒收回排隊的字（整頁重新載入，丟字）",
-    find: "  function reloadInto(path) {\n    leave();\n",
-    replace: "  function reloadInto(path) {\n",
+    find: "      leave();\n      const pen = overlay.querySelector(\"#rd-pen\");\n",
+    replace: "      const pen = overlay.querySelector(\"#rd-pen\");\n",
   },
   {
     name: "翻開新的一頁前沒存下輸入框的字（整頁重新載入，丟字）",
-    find: "    if (written) sessionStorage.setItem(\"rd_pen\", written);\n",
+    find: "      if (pen.value) sessionStorage.setItem(\"rd_pen\", pen.value);\n",
     replace: "",
   },
   {
     name: "還給輸入框後沒清掉存下的字（下次載入又冒出來）",
     find: "    sessionStorage.removeItem(\"rd_pen\");\n",
     replace: "",
+  },
+  {
+    name: "離開時字存走了、舊頁還留一份（上一頁回來又冒出來）",
+    find: "      pen.value = \"\";\n    }, { once: true });",
+    replace: "    }, { once: true });",
+  },
+  {
+    name: "點下去就存字，不等真的離開（送出後又冒出來、後來寫的丟失）",
+    find: "    window.addEventListener(\"pagehide\", () => {\n",
+    replace: "    ((run) => run())(() => {\n",
+  },
+  {
+    name: "焦點留在被蓋住的平台輸入框（接著寫的字打進看不見的地方）",
+    find: "        overlay.querySelector(\"#rd-pen\").focus();\n      }\n    }, 0);",
+    replace: "      }\n    }, 0);",
+  },
+  {
+    name: "日記闔上時也搶焦點（平台上打不了字）",
+    find: "if (overlay && !overlay.classList.contains(\"rd-hidden\") && active",
+    replace: "if (overlay && active",
+  },
+  {
+    name: "選字選到一半就送排隊的那句（打斷組字）",
+    find: "if (queued.length && composing) {",
+    replace: "if (false) {",
+  },
+  {
+    name: "選完字沒再送排隊的那句",
+    find: "pen.addEventListener(\"compositionend\", () => { composing = false; });",
+    replace: "",
+  },
+  {
+    name: "等選字時換了對話仍照送（送錯對話）",
+    find: "setTimeout(() => { checkUrl(); if (seq === resetSeq) settle(); }, 100);",
+    replace: "setTimeout(settle, 100);",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",

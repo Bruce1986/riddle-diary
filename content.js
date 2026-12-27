@@ -121,6 +121,7 @@
   // giveBack()（不送了，文字放回輸入框）。停掉計時器卻沒走其中一條，之後寫的就永遠送不出去。
   let phase = "idle";
   const queued = [];
+  let composing = false; // 使用者正在用輸入法選字
   // 本回合這一則，還沒看到它真的送出去（按到送出鍵之前）。這時切走、闔上再翻開、或等不到，要還給使用者。
   // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；
   // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
@@ -395,6 +396,11 @@
   // 可以送下一則了：有排隊的就送
   function settle() {
     if (takeBackUnsent()) return giveBack();
+    if (queued.length && composing) { // 送出要借用焦點，會打斷使用者正在選的字：等選完
+      const seq = resetSeq;
+      setTimeout(() => { checkUrl(); if (seq === resetSeq) settle(); }, 100);
+      return;
+    }
     phase = "idle";
     if (queued.length) return startTurn(queued.shift());
     const pen = overlay && overlay.querySelector("#rd-pen");
@@ -407,11 +413,16 @@
     unqueue();
   }
 
-  // 整頁重新載入到 path。還沒送出的字只在這一頁的記憶體裡，先存起來，載入後由 buildOverlay 放回輸入框
+  // 整頁重新載入到 path。還沒送出的字只在這一頁的記憶體裡，真的離開時才搬走，載入後由 buildOverlay
+  // 放回輸入框。點下去就先存會多出一份：離開前使用者還能照常送出、繼續寫，也可能根本沒離開
   function reloadInto(path) {
     leave();
-    const written = overlay.querySelector("#rd-pen").value;
-    if (written) sessionStorage.setItem("rd_pen", written);
+    window.addEventListener("pagehide", () => {
+      leave();
+      const pen = overlay.querySelector("#rd-pen");
+      if (pen.value) sessionStorage.setItem("rd_pen", pen.value);
+      pen.value = "";
+    }, { once: true });
     sessionStorage.setItem("rd_skipcover", "1");
     window.location.href = path;
   }
@@ -527,6 +538,17 @@
 
   // 點了通往別的對話的連結（平台側邊欄，或日記的歷史面板代點）也是。只記目標、不在這裡重置：
   // 平台不一定真的換頁，等網址變成目標，才由 checkUrl 放棄進行中的回合並重鋪。
+  // 日記開著時，焦點不該留在被蓋住的平台輸入框（sendToClaude 借用過、或平台自己拿走），
+  // 否則使用者接著寫的字會打進看不見的地方，下一次送出時被蓋掉
+  document.addEventListener("focusin", () => {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (overlay && !overlay.classList.contains("rd-hidden") && active && active.closest(SELECTORS.editor)) {
+        overlay.querySelector("#rd-pen").focus();
+      }
+    }, 0);
+  });
+
   document.addEventListener("click", (e) => {
     checkUrl(); // 上次網址監看之後才出現的節點也補記（開新對話的可能是按鈕，不是連結）
     const link = e.target.closest && e.target.closest("a[href]");
@@ -729,6 +751,9 @@
         submit();
       }
     });
+    composing = false;
+    pen.addEventListener("compositionstart", () => { composing = true; });
+    pen.addEventListener("compositionend", () => { composing = false; });
     pen.addEventListener("input", fitPen);
     pen.value = sessionStorage.getItem("rd_pen") || ""; // 見 reloadInto
     sessionStorage.removeItem("rd_pen");
@@ -1337,8 +1362,6 @@
       if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
       settle();
       const pen = overlay && overlay.querySelector("#rd-pen");
-      // sendToClaude 期間焦點被移到底層編輯器；回完後搶回日記輸入框，
-      // 否則使用者後續輸入會打進隱藏的底層編輯器，且 Enter 可能誤送。
       if (pen && phase === "idle") pen.focus();
     };
     ink(text || t("no_echo"), "rd-diary", after);

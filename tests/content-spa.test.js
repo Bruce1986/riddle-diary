@@ -1533,6 +1533,17 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
   const A = { "/chat/a": ["a 問", "a 答"] };
+  // 整頁離開，同一個分頁載入新對話頁
+  function leavePage(h) {
+    h.win.dispatchEvent(new h.win.Event("pagehide"));
+    const saved = { ...h.win.sessionStorage };
+    const next = createHarness({
+      url: "https://claude.ai/new",
+      beforeLoad: (win) => Object.entries(saved).forEach(([k, v]) => win.sessionStorage.setItem(k, v)),
+    });
+    next.clock.tick(1000);
+    return next;
+  }
 
   it("還在等送出鍵能按時闔上再翻回：文字回到輸入框，之後不會自己送出", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
@@ -1743,19 +1754,92 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
       p.h.type("第二句");
       p.h.pen().value = "寫到一半";
       go(p.h);
-      const saved = { ...p.h.win.sessionStorage };
-      p.h.cleanup();
-      const next = createHarness({
-        url: "https://claude.ai/new",
-        beforeLoad: (win) => Object.entries(saved).forEach(([k, v]) => win.sessionStorage.setItem(k, v)),
-      });
-      next.clock.tick(1000);
+      const next = leavePage(p.h);
       assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
       assert.strictEqual(next.pen().value, "第二句\n寫到一半");
       assert.strictEqual(next.win.sessionStorage.length, 0, "只還一次");
+      assert.strictEqual(p.h.pen().value, "", "按瀏覽器上一頁回來時不得還留著同一句");
       next.cleanup();
+      p.h.cleanup();
     });
   }
+
+  it("按了翻開新的一頁、新頁還沒載入完又繼續寫：後來寫的也帶過去", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.pen().value = "寫到一半";
+    p.h.click(p.h.doc.getElementById("rd-new"));
+    p.h.pen().value += "，寫完";
+    const next = leavePage(p.h);
+    assert.strictEqual(next.pen().value, "寫到一半，寫完");
+    next.cleanup();
+    p.h.cleanup();
+  });
+
+  it("按了翻開新的一頁卻沒離開（或還沒離開），照常送出：之後的頁面不得又冒出同一句", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.pen().value = "第一句";
+    p.h.click(p.h.doc.getElementById("rd-new"));
+    p.h.type(p.h.pen().value);
+    p.h.clock.tick(1000);
+    const next = leavePage(p.h);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    assert.strictEqual(next.pen().value, "");
+    next.cleanup();
+    p.h.cleanup();
+  });
+
+  it("送出後不碰滑鼠接著寫：焦點在日記輸入框，不在被蓋住的平台輸入框", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.editor().tabIndex = 0;
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1);
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.clock.tick(1000);
+    p.editor().focus(); // 平台送出後自己把焦點拿回去
+    p.h.clock.tick(1);
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.editor().focus();
+    p.h.clock.tick(100);
+    assert.strictEqual(p.h.doc.activeElement, p.editor(), "日記闔上後使用者要能在平台上打字");
+    p.h.cleanup();
+  });
+
+  it("輪到排隊的那句時使用者正在選字：等選完才送，不打斷組字", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.type("第二句");
+    const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
+    ime("compositionstart");
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    ime("compositionend");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"], ["/chat/a", "第二句"]]);
+    p.h.cleanup();
+  });
+
+  it("等選字的空檔切到別的對話：排隊的那句回到輸入框，不送過去", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.type("第二句");
+    const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
+    ime("compositionstart");
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    p.go("/chat/b", 0);
+    ime("compositionend");
+    p.h.clock.tick(20000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    assert.strictEqual(p.h.pen().value, "第二句");
+    p.h.cleanup();
+  });
 
   it("從有訊息的對話來到新對話頁，按 Enter 後輸入框先清空就切走：不得把送出的字放回", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "slow" });
