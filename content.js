@@ -441,7 +441,7 @@
   function takeBackUnsent() {
     const mine = unsent;
     unsent = null;
-    if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;
+    if (!mine || appearedOnPage(mine)) return false;
     queued.unshift(mine.text);
     if (mine.persona) personaSent = false; // 人設也沒送出去
     return true;
@@ -1279,13 +1279,19 @@
         btn.click();
         sent();
         // 按得下去不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
-        // 頁面上也沒有新訊息，就當成沒送出；真的要還給使用者時再確認一次
+        // 頁面上也沒有新訊息，就當成沒送出。之後繼續看，免得平台只是慢
         const refused = () => wrote && ed.isConnected && squash(ed.textContent) === wrote && !newUserMessages(mine).length;
+        const watch = () => {
+          // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
+          if (location.href === lastUrl && !refused()) return sent();
+          if (unsent === mine) setTimeout(watch, 100);
+        };
         const seq = resetSeq;
         setTimeout(() => {
           if (seq !== resetSeq || unsent || !refused()) return;
-          mine.refused = refused;
+          mine.entered = true;
           unsent = mine;
+          watch();
         }, 3000);
         return;
       }

@@ -13,7 +13,7 @@ _Last updated / 最後更新：2026-12-27_
 - **Credentials are never touched.** The extension does not read your password, session cookies, or any API key. It uses your existing logged‑in session via the page, the same way the website itself does.
 - **Zero external requests — not even fonts.** Both typefaces are bundled locally and loaded over `chrome-extension://`. No outside host is contacted at all.
 - **Settings storage.** Your on/off toggles are saved with `chrome.storage.sync` (handled by Chrome). They never reach us.
-- **Unsent text.** If the page reloads or you leave it while the diary still holds text you have not sent, that text is kept in the tab's `sessionStorage`, put back the next time the diary opens in that tab, and then deleted. It stays in your browser, and closing the tab removes it.
+- **Unsent text.** If the page reloads or you leave it while the diary still holds text you have not sent, that text is kept in the tab's `sessionStorage`, put back the next time the diary opens in that tab, and then deleted. It stays in your browser. If you close the tab and later bring it back with the browser's "Reopen closed tab", the text comes back with it.
 
 You can verify all of the above by reading the source — it is fully open and a single `content.js` (about a thousand lines), plus a small popup and the `platforms/` and `i18n/` config files.
 
@@ -28,6 +28,6 @@ You can verify all of the above by reading the source — it is fully open and a
 - **不碰任何憑證。** 擴充不讀你的密碼、session cookie 或任何 API key，只是沿用你頁面上已登入的狀態 —— 跟網站本身一樣。
 - **零對外請求 —— 連字型都不連網。** 兩款字型都打包在本地，以 `chrome-extension://` 載入，不向任何外部主機發出請求。
 - **設定的儲存。** 你的開關用 `chrome.storage.sync`（由 Chrome 處理）保存，不會傳到我們這裡。
-- **還沒送出的字。** 頁面重新載入或離開時，日記裡還沒送出的字會暫存在該分頁的 `sessionStorage`，同一個分頁下次打開日記時放回並刪除；關閉分頁也會清掉。這些字不會離開你的瀏覽器。
+- **還沒送出的字。** 頁面重新載入或離開時，日記裡還沒送出的字會暫存在該分頁的 `sessionStorage`，同一個分頁下次打開日記時放回並刪除。這些字不會離開你的瀏覽器。關閉分頁後若用瀏覽器的「重新開啟已關閉的分頁」還原，這些字會跟著回來。
 
 以上每一點你都能透過閱讀原始碼自行驗證 —— 全部開源，一支 `content.js`（約千行），加上一個小型 popup 與 `platforms/`、`i18n/` 設定檔。

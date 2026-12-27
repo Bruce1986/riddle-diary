@@ -460,8 +460,8 @@ const MUTATIONS = [
   },
   {
     name: "Enter 送出後馬上換掉輸入框，同一句又放回",
-    find: "if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;",
-    replace: "if (!mine || (mine.refused && !mine.refused())) return false;",
+    find: "if (!mine || appearedOnPage(mine)) return false;",
+    replace: "if (!mine) return false;",
   },
   {
     name: "還沒按 Enter 就看頁面上有沒有同一句",
@@ -595,8 +595,8 @@ const MUTATIONS = [
   },
   {
     name: "沒收下又收下了仍放回（已送出的字又出現）",
-    find: "if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;",
-    replace: "if (!mine || appearedOnPage(mine)) return false;",
+    find: "          unsent = mine;\n          watch();\n",
+    replace: "          unsent = mine;\n",
   },
   {
     name: "離開時字存走了、舊頁還留一份（上一頁回來又冒出來）",
@@ -610,8 +610,8 @@ const MUTATIONS = [
   },
   {
     name: "按下送出鍵就當成已送出（平台沒收時丟字）",
-    find: "          unsent = mine;\n        }, 3000);",
-    replace: "        }, 3000);",
+    find: "          unsent = mine;\n          watch();\n",
+    replace: "",
   },
   {
     name: "按下送出鍵後離開了仍把那句放回（送錯對話）",
@@ -632,6 +632,11 @@ const MUTATIONS = [
     name: "選字旗標卡住（排隊的句子永遠送不出去）",
     find: "    composing = false; // 走到這裡",
     replace: "    // 走到這裡",
+  },
+  {
+    name: "換了網址還看眼前的畫面，把沒收下的那句當成已送出（切走時丟字）",
+    find: "if (location.href === lastUrl && !refused()) return sent();",
+    replace: "if (!refused()) return sent();",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",

@@ -1836,15 +1836,55 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
-  it("按了送出鍵平台卻沒收，過幾秒就切走：文字回到輸入框", () => {
-    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
-    p.h.clock.tick(1000);
+  for (const [how, leave] of [
+    ["切走", (p, delay) => p.go("/chat/b", delay)],
+    ["闔上再切走", (p, delay) => {
+      p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(500);
+      p.go("/chat/b", delay);
+      p.h.clock.tick(3000);
+      p.h.click(p.h.reopenBtn());
+    }],
+    ["去設定頁再回來", (p, delay) => {
+      p.go("/settings", delay);
+      p.h.clock.tick(3000);
+      p.go("/chat/a", delay);
+    }],
+  ]) {
+    it(`按了送出鍵平台卻沒收，過幾秒${how}：不論平台多快換畫面，文字都回到輸入框`, () => {
+      for (const reuse of [false, true]) {
+        for (const delay of [0, 150, 1500]) {
+          for (let at = 6000; at < 6700; at += 230) {
+            const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] }, reuse });
+            p.h.clock.tick(1000);
+            p.blocked = true;
+            p.h.type("第一句");
+            p.h.clock.tick(at);
+            leave(p, delay);
+            p.h.clock.tick(5000);
+            assert.strictEqual(p.h.pen().value, "第一句", `沿用 ${reuse}、${delay}ms 換畫面、${at}ms 離開`);
+            p.h.cleanup();
+          }
+        }
+      }
+    });
+  }
+
+  it("平台幾秒後才收下新對話的第一則、先換網址才出現訊息：排隊的照送，不得把第一則放回", () => {
+    const p = livePlatform({ url: "/new" });
+    p.h.clock.tick(5000);
     p.blocked = true;
     p.h.type("第一句");
-    p.h.clock.tick(6000);
-    p.go("/chat/b", 1500);
-    p.h.clock.tick(5000);
-    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.type("第二句");
+    p.h.clock.tick(4000);
+    p.h.nav("/chat/x");
+    p.h.clock.tick(300);
+    p.blocked = false;
+    p.h.doc.querySelector('[data-testid="send-button"]').click();
+    p.reply("一 答");
+    p.h.clock.tick(10000);
+    assert.deepEqual(p.sent.map((x) => x[1]), ["第一句", "第二句"]);
+    assert.strictEqual(p.h.pen().value, "");
     p.h.cleanup();
   });
 
