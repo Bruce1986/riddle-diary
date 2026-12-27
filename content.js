@@ -407,6 +407,15 @@
     unqueue();
   }
 
+  // 整頁重新載入到 path。還沒送出的字只在這一頁的記憶體裡，先存起來，載入後由 buildOverlay 放回輸入框
+  function reloadInto(path) {
+    leave();
+    const written = overlay.querySelector("#rd-pen").value;
+    if (written) sessionStorage.setItem("rd_pen", written);
+    sessionStorage.setItem("rd_skipcover", "1");
+    window.location.href = path;
+  }
+
   // 回傳有沒有收回
   function takeBackUnsent() {
     const mine = unsent;
@@ -721,6 +730,8 @@
       }
     });
     pen.addEventListener("input", fitPen);
+    pen.value = sessionStorage.getItem("rd_pen") || ""; // 見 reloadInto
+    sessionStorage.removeItem("rd_pen");
 
     overlay.querySelector("#rd-close").addEventListener("click", () => {
       state.enabled = false; // 同步更新（storage 事件是非同步的）：闔上期間網址監看靠它判斷要保持隱藏
@@ -776,8 +787,7 @@
     overlay.querySelector("#rd-new").addEventListener("click", () => {
       // 驗證 platform 提供的 newChatPath 為同源 https 相對路徑，防 javascript:/data: sink
       const safe = safeSameOriginPath(PLATFORM.newChatPath || "/new") || "/new";
-      sessionStorage.setItem("rd_skipcover", "1");
-      window.location.href = safe;
+      reloadInto(safe);
     });
 
     // 啟動書封：點擊翻開；若剛從歷史切換進來則略過書封
@@ -998,10 +1008,7 @@
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
           // 防止 host 頁面若曾嵌 javascript:/data: 連結被誤導。
           const safe = safeSameOriginPath(href);
-          if (safe) {
-            sessionStorage.setItem("rd_skipcover", "1");
-            window.location.href = safe;
-          }
+          if (safe) reloadInto(safe);
         }
       });
       list.appendChild(item);
@@ -1250,18 +1257,19 @@
           })
         )
       );
-      // 輸入框清空就是收下了。剛來到新對話頁時例外：平台可能這時才換上新頁的內容，
-      // 晚一點才清空的，頁面上還要多出使用者的訊息才算。
+      // 輸入框很快清空就是收下了。過了約 0.5 秒才清空、或剛來到新對話頁時，可能是平台這時才換上
+      // 新頁的內容，頁面上還要多出使用者的訊息才算。
       // 其他情形（或輸入框被換掉）當成沒送出，切走或逾時會還給使用者
       const cleared = () => !ed.textContent.trim();
       if (cleared()) return sent();
-      let unsure = false;
+      let beats = 0;
       const confirm = () => {
+        beats++;
         checkUrl();
         if (unsent !== mine) return;
         if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
         if (ed.isConnected && cleared()) {
-          unsure = unsure || !!recentMove;
+          const unsure = recentMove || beats > 5;
           if (!unsure || newUserMessages(mine).length) return sent();
         }
         setTimeout(confirm, 100);

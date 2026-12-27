@@ -490,13 +490,8 @@ const MUTATIONS = [
   },
   {
     name: "清空後一律要看到訊息才算送出（已送出的字又放回）",
-    find: "          unsure = unsure || !!recentMove;",
-    replace: "          unsure = true;",
-  },
-  {
-    name: "剛換頁時的疑慮過了就忘（換頁清空輸入框 15 秒後當成已送出，丟字）",
-    find: "          unsure = unsure || !!recentMove;",
-    replace: "          unsure = !!recentMove;",
+    find: "const unsure = recentMove || beats > 5;",
+    replace: "const unsure = true;",
   },
   {
     name: "首訊轉址時只改記最近一個網址的節點（平台改過參數，下一句空等 15 秒）",
@@ -517,6 +512,31 @@ const MUTATIONS = [
     name: "上一頁有訊息也當成分不出換好了沒（已送出的字又放回）",
     find: "recentMove = lastRenderedNodes.size ? null : setTimeout",
     replace: "recentMove = setTimeout",
+  },
+  {
+    name: "過很久才清空也當成已送出（平台載入完才清空輸入框，丟字）",
+    find: "const unsure = recentMove || beats > 5;",
+    replace: "const unsure = recentMove;",
+  },
+  {
+    name: "剛來到新對話頁時馬上清空也當成已送出（換頁清空輸入框，丟字）",
+    find: "const unsure = recentMove || beats > 5;",
+    replace: "const unsure = beats > 5;",
+  },
+  {
+    name: "翻開新的一頁前沒收回排隊的字（整頁重新載入，丟字）",
+    find: "  function reloadInto(path) {\n    leave();\n",
+    replace: "  function reloadInto(path) {\n",
+  },
+  {
+    name: "翻開新的一頁前沒存下輸入框的字（整頁重新載入，丟字）",
+    find: "    if (written) sessionStorage.setItem(\"rd_pen\", written);\n",
+    replace: "",
+  },
+  {
+    name: "還給輸入框後沒清掉存下的字（下次載入又冒出來）",
+    find: "    sessionStorage.removeItem(\"rd_pen\");\n",
+    replace: "",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",

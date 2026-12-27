@@ -1711,6 +1711,52 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     }
   }
 
+  for (const [what, url, to] of [["剛載入 /new", "/new"], ["剛載入既有對話", "/chat/a"], ["從 /new 換到專案頁", "/new", "/project/p1"]]) {
+    it(`${what}，Enter 沒收下、幾秒後平台清空同一個輸入框：文字回到輸入框`, () => {
+      const p = livePlatform({ url, convs: A, button: false, onEnter: "ignore" });
+      if (to) p.h.nav(to);
+      p.h.clock.tick(to ? 1000 : 500);
+      p.h.type("第一句");
+      p.h.clock.tick(2000);
+      p.editor().textContent = "";
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  for (const [what, go] of [
+    ["翻開新的一頁", (h) => h.click(h.doc.getElementById("rd-new"))],
+    ["點連結已經消失的歷史對話", (h) => {
+      const link = h.page.addHistoryLink("/chat/b", "乙");
+      h.click(h.doc.getElementById("rd-bookmark"));
+      link.remove();
+      h.click([...h.doc.querySelectorAll(".rd-hist-item")].find((x) => x.textContent === "乙"));
+    }],
+  ]) {
+    it(`生成中又寫一句、輸入框還有草稿就${what}（整頁重新載入）：到了那裡文字都在輸入框`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(1000);
+      p.h.type("第二句");
+      p.h.pen().value = "寫到一半";
+      go(p.h);
+      const saved = { ...p.h.win.sessionStorage };
+      p.h.cleanup();
+      const next = createHarness({
+        url: "https://claude.ai/new",
+        beforeLoad: (win) => Object.entries(saved).forEach(([k, v]) => win.sessionStorage.setItem(k, v)),
+      });
+      next.clock.tick(1000);
+      assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+      assert.strictEqual(next.pen().value, "第二句\n寫到一半");
+      assert.strictEqual(next.win.sessionStorage.length, 0, "只還一次");
+      next.cleanup();
+    });
+  }
+
   it("從有訊息的對話來到新對話頁，按 Enter 後輸入框先清空就切走：不得把送出的字放回", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "slow" });
     p.h.clock.tick(1000);
