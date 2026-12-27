@@ -595,8 +595,8 @@ const MUTATIONS = [
   },
   {
     name: "沒收下又收下了仍放回（已送出的字又出現）",
-    find: "          unsent = mine;\n          watch();\n",
-    replace: "          unsent = mine;\n",
+    find: "unsent = refused ? mine : null;",
+    replace: "if (refused) unsent = mine;",
   },
   {
     name: "離開時字存走了、舊頁還留一份（上一頁回來又冒出來）",
@@ -610,13 +610,13 @@ const MUTATIONS = [
   },
   {
     name: "按下送出鍵就當成已送出（平台沒收時丟字）",
-    find: "          unsent = mine;\n          watch();\n",
+    find: "      setTimeout(watch, 3000);\n",
     replace: "",
   },
   {
     name: "按下送出鍵後離開了仍把那句放回（送錯對話）",
-    find: "if (seq !== resetSeq || unsent || !refused()) return;",
-    replace: "if (unsent || !refused()) return;",
+    find: "if (unsent !== mine && (current !== mine || seq !== resetSeq || phase !== \"turn\")) return;",
+    replace: "if (unsent !== mine && (current !== mine || phase !== \"turn\")) return;",
   },
   {
     name: "輸入框沒清空就當成沒收，不看頁面上的新訊息",
@@ -635,8 +635,33 @@ const MUTATIONS = [
   },
   {
     name: "換了網址還看眼前的畫面，把沒收下的那句當成已送出（切走時丟字）",
-    find: "if (location.href === lastUrl && !refused()) return sent();",
-    replace: "if (!refused()) return sent();",
+    find: "      if (location.href === lastUrl) {\n        const box",
+    replace: "      {\n        const box",
+  },
+  {
+    name: "只在 3 秒時看一次有沒有收下（更晚才失敗時丟字）",
+    find: "      setTimeout(watch, 100);\n    };\n    const sent",
+    replace: "      if (unsent === mine) setTimeout(watch, 100);\n    };\n    const sent",
+  },
+  {
+    name: "下一句開始後仍盯著上一句（把下一句的狀態清掉）",
+    find: "(current !== mine || seq",
+    replace: "(seq",
+  },
+  {
+    name: "舊草稿包含這一句就照送（送出舊草稿）",
+    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
+    replace: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+  },
+  {
+    name: "一般載入也重放一次（剛放回的字被清掉）",
+    find: "if (e.persisted && overlay && overlay.isConnected) restorePen();",
+    replace: "if (overlay && overlay.isConnected) restorePen();",
+  },
+  {
+    name: "已判定沒收下，切走時又拿別的對話來比（那裡有同一句就丟字）",
+    find: "        mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比\n",
+    replace: "",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",
@@ -645,17 +670,17 @@ const MUTATIONS = [
   },
   {
     name: "輸入框被換成別的草稿仍按送出鍵",
-    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
     replace: "if (box === ed && now !== wrote && !now.includes(squash(text))) {",
   },
   {
     name: "同一個輸入框的內容被換成別的草稿仍按送出鍵",
-    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
     replace: "if (box !== ed && !now.includes(squash(text))) {",
   },
   {
     name: "輸入框被換掉一律不送（字有跟過去也不送）",
-    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    find: "if (!(box === ed && now === wrote) && now !== squash(text)) {",
     replace: "if (!(box === ed && now === wrote)) {",
   },
   {

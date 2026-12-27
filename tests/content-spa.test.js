@@ -1870,6 +1870,108 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  it("按了送出鍵平台卻沒收，切到剛好有同一句話的對話：文字回到輸入框", () => {
+    for (let at = 5000; at < 5700; at += 100) {
+      const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["謝謝", "b 答"] } });
+      p.h.clock.tick(1000);
+      p.blocked = true;
+      p.h.type("謝謝");
+      p.h.clock.tick(at);
+      p.go("/chat/b", 0);
+      p.h.clock.tick(5000);
+      assert.strictEqual(p.h.pen().value, "謝謝", `${at}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  it("平台先顯示訊息、過幾秒才失敗並把字放回自己的輸入框：等不到回覆時還給使用者", () => {
+    for (const fail of [2000, 5000, 20000]) {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(fail);
+      p.h.doc.querySelectorAll('[data-testid="user-message"]')[1].remove();
+      p.editor().textContent = "第一句";
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "第一句", `${fail}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  it("只能靠 Enter 送出的平台先清空輸入框、過一會兒才失敗並把字放回：等不到回覆時還給使用者", () => {
+    for (const fail of [500, 5000]) {
+      const p = livePlatform({ url: "/chat/a", convs: A, button: false });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(1500);
+      assert.strictEqual(p.sent.length, 1);
+      p.h.clock.tick(fail);
+      p.h.doc.querySelectorAll('[data-testid="user-message"]')[1].remove();
+      p.editor().textContent = "第一句";
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "第一句", `${fail}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  it("只能靠 Enter 送出的平台先清空、後來失敗，再切到剛好有同一句話的對話：文字回到輸入框", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["謝謝", "b 答"] }, button: false });
+    p.h.clock.tick(1000);
+    p.h.type("謝謝");
+    p.h.clock.tick(2000);
+    p.h.doc.querySelectorAll('[data-testid="user-message"]')[1].remove();
+    p.editor().textContent = "謝謝";
+    p.h.clock.tick(3000);
+    p.go("/chat/b", 0);
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "謝謝");
+    p.h.cleanup();
+  });
+
+  it("平台沒收下、之後重新掛載輸入框但字還在：等不到回覆時還給使用者", () => {
+    for (const at of [1000, 5000]) {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.clock.tick(1000);
+      p.blocked = true;
+      p.h.type("第一句");
+      p.h.clock.tick(at);
+      p.editor().replaceWith(p.editor().cloneNode(true));
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "第一句", `${at}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  it("平台沒收下、闔上日記期間才收下：翻回來不得又冒出同一句", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.blocked = true;
+    p.h.type("第一句");
+    p.h.clock.tick(5000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(500);
+    p.editor().textContent = "";
+    p.h.clock.tick(2000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("平台放回的舊草稿剛好包含這一句：不得送出那份草稿，文字回到輸入框", () => {
+    for (const at of [10, 45]) {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.clock.tick(1000);
+      p.h.type("好");
+      p.h.clock.tick(at);
+      p.editor().textContent = "你好嗎，這是舊草稿";
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, [], `${at}ms`);
+      assert.strictEqual(p.h.pen().value, "好", `${at}ms`);
+      p.h.cleanup();
+    }
+  });
+
   it("平台幾秒後才收下新對話的第一則、先換網址才出現訊息：排隊的照送，不得把第一則放回", () => {
     const p = livePlatform({ url: "/new" });
     p.h.clock.tick(5000);
@@ -1924,6 +2026,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.type("第二句");
     p.h.pen().value = "寫到一半";
     const next = leavePage(p.h);
+    next.win.dispatchEvent(Object.assign(new next.win.Event("pageshow"), { persisted: false })); // 一般載入也會有
     assert.strictEqual(next.pen().value, "第二句\n寫到一半");
     next.cleanup();
     p.h.cleanup();

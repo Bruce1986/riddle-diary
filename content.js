@@ -126,6 +126,7 @@
   // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；
   // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
   let unsent = null;
+  let current = null; // 本回合這一則，送出後仍記著
   let overlay = null;
   let fontsInjected = false;
   // 進行中的計時器（換頁時需清除，避免舊對話的回應/輪詢寫進新對話）
@@ -1205,7 +1206,7 @@
     if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
-    unsent = { text, full: toSend, persona: withPersona, before: new Set(document.querySelectorAll(SELECTORS.userMsg)), entered: false };
+    current = unsent = { text, full: toSend, persona: withPersona, before: new Set(document.querySelectorAll(SELECTORS.userMsg)), entered: false };
     if (sendToClaude(toSend)) {
       // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
       if (withPersona) personaSent = true;
@@ -1262,7 +1263,24 @@
       wrote = squash(ed.textContent);
       overlay.querySelector("#rd-pen").focus(); // 等 focusin 的計時器才還，這之間按的鍵會混進這一則
     });
-    const sent = () => { if (unsent === mine) unsent = null; };
+    // 看起來送出了，不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
+    // 頁面上也沒有新訊息，就當成沒送出。看到本回合結束為止：平台可能只是慢，也可能更晚才失敗、把字放回去
+    const seq = resetSeq;
+    const watch = () => {
+      if (unsent !== mine && (current !== mine || seq !== resetSeq || phase !== "turn")) return;
+      // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
+      if (location.href === lastUrl) {
+        const box = document.querySelector(SELECTORS.editor);
+        const refused = wrote && box && squash(box.textContent) === wrote && !newUserMessages(mine).length;
+        unsent = refused ? mine : null;
+        mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
+      }
+      setTimeout(watch, 100);
+    };
+    const sent = () => {
+      if (unsent === mine) unsent = null;
+      setTimeout(watch, 3000);
+    };
     const trySend = () => {
       checkUrl();
       if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）
@@ -1270,7 +1288,7 @@
       // 輸入框或裡面的字被平台換掉：按下去送的是別的草稿。這一則稍後會還給使用者
       const box = ed.isConnected ? ed : document.querySelector(SELECTORS.editor);
       const now = box ? squash(box.textContent) : "";
-      if (!(box === ed && now === wrote) && !now.includes(squash(text))) {
+      if (!(box === ed && now === wrote) && now !== squash(text)) {
         if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
         return;
       }
@@ -1278,21 +1296,6 @@
       if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
         btn.click();
         sent();
-        // 按得下去不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
-        // 頁面上也沒有新訊息，就當成沒送出。之後繼續看，免得平台只是慢
-        const refused = () => wrote && ed.isConnected && squash(ed.textContent) === wrote && !newUserMessages(mine).length;
-        const watch = () => {
-          // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
-          if (location.href === lastUrl && !refused()) return sent();
-          if (unsent === mine) setTimeout(watch, 100);
-        };
-        const seq = resetSeq;
-        setTimeout(() => {
-          if (seq !== resetSeq || unsent || !refused()) return;
-          mine.entered = true;
-          unsent = mine;
-          watch();
-        }, 3000);
         return;
       }
       if (attempts++ < 10) {
