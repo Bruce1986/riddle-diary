@@ -32,9 +32,10 @@
     selectors: {
       // ProseMirror contenteditable div（主輸入框）
       editor: '#prompt-textarea, div[contenteditable="true"]',
-      // 送出按鈕（data-testid 優先，aria-label 作 fallback）
+      // 送出按鈕。aria-label 要整個字串相等：對話標題含 Send 時，側邊欄的對話選單鈕也會對到，
+      // 而且排在真正的送出鍵前面，會按錯
       sendBtn:
-        'button[data-testid="send-button"], button[aria-label*="Send"]',
+        'button[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send message"]',
       // 停止按鈕（僅串流中顯示）
       stopBtn:
         // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）。整個字串相等才算：

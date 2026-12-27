@@ -460,8 +460,8 @@ const MUTATIONS = [
   },
   {
     name: "Enter 送出後馬上換掉輸入框，同一句又放回",
-    find: "if (!mine || appearedOnPage(mine)) return false;",
-    replace: "if (!mine) return false;",
+    find: "if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;",
+    replace: "if (!mine || (mine.refused && !mine.refused())) return false;",
   },
   {
     name: "還沒按 Enter 就看頁面上有沒有同一句",
@@ -525,28 +525,18 @@ const MUTATIONS = [
   },
   {
     name: "翻開新的一頁前沒收回排隊的字（整頁重新載入，丟字）",
-    find: "      leave();\n      const pen = overlay.querySelector(\"#rd-pen\");\n",
-    replace: "      const pen = overlay.querySelector(\"#rd-pen\");\n",
+    find: "    leave();\n    const pen = overlay.querySelector(\"#rd-pen\");\n    if (pen.value) session",
+    replace: "    const pen = overlay.querySelector(\"#rd-pen\");\n    if (pen.value) session",
   },
   {
     name: "翻開新的一頁前沒存下輸入框的字（整頁重新載入，丟字）",
-    find: "      if (pen.value) sessionStorage.setItem(\"rd_pen\", pen.value);\n",
+    find: "    if (pen.value) sessionStorage.setItem(\"rd_pen\", pen.value);\n",
     replace: "",
   },
   {
     name: "還給輸入框後沒清掉存下的字（下次載入又冒出來）",
     find: "    sessionStorage.removeItem(\"rd_pen\");\n",
     replace: "",
-  },
-  {
-    name: "離開時字存走了、舊頁還留一份（上一頁回來又冒出來）",
-    find: "      pen.value = \"\";\n    }, { once: true });",
-    replace: "    }, { once: true });",
-  },
-  {
-    name: "點下去就存字，不等真的離開（送出後又冒出來、後來寫的丟失）",
-    find: "    window.addEventListener(\"pagehide\", () => {\n",
-    replace: "    ((run) => run())(() => {\n",
   },
   {
     name: "焦點留在被蓋住的平台輸入框（接著寫的字打進看不見的地方）",
@@ -602,6 +592,46 @@ const MUTATIONS = [
     name: "選字選到一半就改用 Enter 送出（打斷組字）",
     find: "if (composing) { // 下面要借用焦點",
     replace: "if (false) { // 下面要借用焦點",
+  },
+  {
+    name: "沒收下又收下了仍放回（已送出的字又出現）",
+    find: "if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;",
+    replace: "if (!mine || appearedOnPage(mine)) return false;",
+  },
+  {
+    name: "離開時字存走了、舊頁還留一份（上一頁回來又冒出來）",
+    find: "    pen.value = \"\";\n  });\n",
+    replace: "  });\n",
+  },
+  {
+    name: "按上一頁還原舊頁時沒放回沒送出的字",
+    find: "if (e.persisted && overlay && overlay.isConnected) restorePen();",
+    replace: "",
+  },
+  {
+    name: "按下送出鍵就當成已送出（平台沒收時丟字）",
+    find: "          unsent = mine;\n        }, 3000);",
+    replace: "        }, 3000);",
+  },
+  {
+    name: "按下送出鍵後離開了仍把那句放回（送錯對話）",
+    find: "if (seq !== resetSeq || unsent || !refused()) return;",
+    replace: "if (unsent || !refused()) return;",
+  },
+  {
+    name: "輸入框沒清空就當成沒收，不看頁面上的新訊息",
+    find: " === wrote && !newUserMessages(mine).length;",
+    replace: " === wrote;",
+  },
+  {
+    name: "按下 aria-disabled 的送出鍵",
+    find: "btn && !btn.disabled && btn.getAttribute(\"aria-disabled\") !== \"true\"",
+    replace: "btn && !btn.disabled",
+  },
+  {
+    name: "選字旗標卡住（排隊的句子永遠送不出去）",
+    find: "    composing = false; // 走到這裡",
+    replace: "    // 走到這裡",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",

@@ -33,14 +33,15 @@
       // Quill editor 包裹在 <rich-textarea> 自定義元素內（contenteditable div）
       editor:
         'rich-textarea .ql-editor[contenteditable="true"], [contenteditable="true"]',
-      // 送出按鈕（aria-label 優先）
+      // 送出按鈕。生成中同一個位置可能換成停止鍵，不能按
       sendBtn:
-        'button[aria-label="Send message"], .send-button-container button',
+        'button[aria-label="Send message"], .send-button-container button:not([aria-label*="Stop" i]):not([aria-label*="停止"])',
       // 停止按鈕（串流中才出現）
       stopBtn:
         // 中文介面實測是「停止回覆」。整個字串相等才算：子字串會連其他停止類按鈕、標題含 Stop 的對話選單鈕
-        // 一起對到，一直被判定為串流中、送不出下一則。英文字樣沒有實機確認，列出已知的幾種寫法。
-        'button[aria-label="Stop"], button[aria-label="Stop response"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="停止回覆"]',
+        // 一起對到，一直被判定為串流中、送不出下一則。英文字樣沒有實機確認，列出已知的幾種寫法，
+        // 送出鍵那個位置的則用子字串。
+        'button[aria-label="Stop"], button[aria-label="Stop response"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="停止回覆"], .send-button-container button[aria-label*="Stop" i], .send-button-container button[aria-label*="停止"]',
       // AI 回覆訊息容器
       response: '.model-response-container, message-content',
       // 使用者訊息容器

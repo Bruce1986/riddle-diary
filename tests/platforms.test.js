@@ -612,6 +612,23 @@ describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
       }
     });
   }
+  it("gemini：送出鍵的位置換成字樣沒列到的停止鍵 → 算停止鍵，不算送出鍵", () => {
+    for (const label of ["Stop generating response", "停止回答"]) {
+      const d = doc(`<div class="send-button-container"><button aria-label="${label}"></button></div>`);
+      assert.ok(d.querySelector(geminiPlatform.selectors.stopBtn), label);
+      assert.equal(d.querySelector(geminiPlatform.selectors.sendBtn), null, label);
+    }
+    assert.ok(doc('<div class="send-button-container"><button aria-label="傳送訊息"></button></div>')
+      .querySelector(geminiPlatform.selectors.sendBtn));
+  });
+  it("對話標題含 Send 的常駐按鈕 → 不算送出鍵", () => {
+    for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+      for (const label of ["Open conversation options for Send invoice to Amy", "Send invoice to Amy"]) {
+        assert.equal(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.sendBtn), null, `${p.id} ${label}`);
+      }
+      assert.ok(doc('<button aria-label="Send message"></button>').querySelector(p.selectors.sendBtn), p.id);
+    }
+  });
   it("一般按鈕（送出）→ 對不到", () => {
     for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
       assert.equal(doc('<button aria-label="傳送"></button>').querySelector(p.selectors.stopBtn), null, p.id);

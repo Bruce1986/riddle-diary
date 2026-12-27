@@ -413,16 +413,26 @@
     unqueue();
   }
 
-  // 整頁重新載入到 path。還沒送出的字只在這一頁的記憶體裡，真的離開時才搬走，載入後由 buildOverlay
-  // 放回輸入框。點下去就先存會多出一份：離開前使用者還能照常送出、繼續寫，也可能根本沒離開
-  function reloadInto(path) {
+  // 整頁離開（翻開新的一頁、平台自己整頁載入、重新整理）：還沒送出的字只在這一頁的記憶體裡，
+  // 搬進 sessionStorage，同一個分頁下次打開日記時放回輸入框
+  window.addEventListener("pagehide", () => {
+    if (!overlay || !overlay.isConnected) return;
     leave();
-    window.addEventListener("pagehide", () => {
-      leave();
-      const pen = overlay.querySelector("#rd-pen");
-      if (pen.value) sessionStorage.setItem("rd_pen", pen.value);
-      pen.value = "";
-    }, { once: true });
+    const pen = overlay.querySelector("#rd-pen");
+    if (pen.value) sessionStorage.setItem("rd_pen", pen.value);
+    pen.value = "";
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && overlay && overlay.isConnected) restorePen(); // 按上一頁，瀏覽器直接還原這一頁
+  });
+
+  function restorePen() {
+    overlay.querySelector("#rd-pen").value = sessionStorage.getItem("rd_pen") || "";
+    sessionStorage.removeItem("rd_pen");
+    fitPen();
+  }
+
+  function reloadInto(path) {
     sessionStorage.setItem("rd_skipcover", "1");
     window.location.href = path;
   }
@@ -431,7 +441,7 @@
   function takeBackUnsent() {
     const mine = unsent;
     unsent = null;
-    if (!mine || appearedOnPage(mine)) return false;
+    if (!mine || appearedOnPage(mine) || (mine.refused && !mine.refused())) return false;
     queued.unshift(mine.text);
     if (mine.persona) personaSent = false; // 人設也沒送出去
     return true;
@@ -755,8 +765,7 @@
     pen.addEventListener("compositionstart", () => { composing = true; });
     pen.addEventListener("compositionend", () => { composing = false; });
     pen.addEventListener("input", fitPen);
-    pen.value = sessionStorage.getItem("rd_pen") || ""; // 見 reloadInto
-    sessionStorage.removeItem("rd_pen");
+    restorePen();
 
     overlay.querySelector("#rd-close").addEventListener("click", () => {
       state.enabled = false; // 同步更新（storage 事件是非同步的）：闔上期間網址監看靠它判斷要保持隱藏
@@ -1154,6 +1163,7 @@
 
   // ── 送出 + 接收 ─────────────────────────────────────────────────
   function submit() {
+    composing = false; // 走到這裡一定不在選字。選字中輸入框被改寫的話，瀏覽器不會送 compositionend
     const pen = overlay.querySelector("#rd-pen");
     const raw = pen.value;
     const text = raw.trim();
@@ -1265,9 +1275,18 @@
         return;
       }
       const btn = document.querySelector(SELECTORS.sendBtn);
-      if (btn && !btn.disabled) {
+      if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
         btn.click();
         sent();
+        // 按得下去不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
+        // 頁面上也沒有新訊息，就當成沒送出；真的要還給使用者時再確認一次
+        const refused = () => wrote && ed.isConnected && squash(ed.textContent) === wrote && !newUserMessages(mine).length;
+        const seq = resetSeq;
+        setTimeout(() => {
+          if (seq !== resetSeq || unsent || !refused()) return;
+          mine.refused = refused;
+          unsent = mine;
+        }, 3000);
         return;
       }
       if (attempts++ < 10) {

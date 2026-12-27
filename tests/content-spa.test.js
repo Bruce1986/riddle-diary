@@ -1820,6 +1820,98 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  it("按了送出鍵平台卻沒收（例如用量上限）：等不到回覆時連同排隊的放回輸入框，重送仍帶人設", () => {
+    const p = livePlatform({ url: "/new" });
+    p.h.clock.tick(5000);
+    p.blocked = true; // 送出鍵還是能按
+    p.h.type("第一句");
+    p.h.type("第二句");
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "第一句\n第二句");
+    p.blocked = false;
+    p.h.type("第一句");
+    assert.notEqual(p.editor().textContent, "第一句", "人設也沒送出去，要再帶一次");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent, [["/new", "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("按了送出鍵平台卻沒收，過幾秒就切走：文字回到輸入框", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.blocked = true;
+    p.h.type("第一句");
+    p.h.clock.tick(6000);
+    p.go("/chat/b", 1500);
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("平台幾秒後才收下、也沒有回覆：不得把送出的字放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.blocked = true;
+    p.h.type("第一句");
+    p.h.clock.tick(4000);
+    p.editor().textContent = "";
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("送出鍵標成 aria-disabled：等到能按才按", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    const btn = p.h.doc.querySelector('[data-testid="send-button"]');
+    let clicks = 0;
+    btn.addEventListener("click", () => { clicks++; });
+    btn.setAttribute("aria-disabled", "true");
+    p.h.type("第一句");
+    p.h.clock.tick(200);
+    assert.equal(clicks, 0);
+    btn.setAttribute("aria-disabled", "false");
+    p.h.clock.tick(200);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("平台自己整頁載入、或使用者重新整理：排隊的和寫到一半的都還在", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    p.h.type("第二句");
+    p.h.pen().value = "寫到一半";
+    const next = leavePage(p.h);
+    assert.strictEqual(next.pen().value, "第二句\n寫到一半");
+    next.cleanup();
+    p.h.cleanup();
+  });
+
+  it("離開後按上一頁，瀏覽器直接還原舊頁：寫到一半的字還在", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.pen().value = "寫到一半";
+    p.h.win.dispatchEvent(new p.h.win.Event("pagehide"));
+    p.h.win.dispatchEvent(Object.assign(new p.h.win.Event("pageshow"), { persisted: true }));
+    assert.strictEqual(p.h.pen().value, "寫到一半");
+    assert.strictEqual(p.h.win.sessionStorage.length, 0);
+    p.h.cleanup();
+  });
+
+  it("選字中輸入框被改寫、瀏覽器沒通知選字結束：之後排隊的句子仍送得出去", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.pen().dispatchEvent(new p.h.win.Event("compositionstart", { bubbles: true }));
+    p.h.type("第一句");
+    p.h.type("第二句");
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"], ["/chat/a", "第二句"]]);
+    p.h.cleanup();
+  });
+
   it("平台只在輸入框有焦點時才收 Enter：送得出去，焦點馬上還給日記", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "focused" });
     p.h.clock.tick(1000);

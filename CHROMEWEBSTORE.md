@@ -38,7 +38,7 @@
 5. 點擊右上角的「闔上」可暫時關閉此主題；關閉後右下角會浮出小書本「翻回日記」按鈕，點一下即可翻回（也可從 Chrome 工具列的擴充功能圖示重新開啟）。
 
 隱私說明：
-本擴充功能完全在本地運作，不包含任何對外連線代碼（無 fetch、XMLHttpRequest 等）。我們不會蒐集或傳送您的任何個人資料、對話內容或使用數據。您的所有設定皆保存在您的本地瀏覽器中；整頁換頁時還沒送出的字只會暫存在該分頁，放回日記後立即刪除。
+本擴充功能完全在本地運作，不包含任何對外連線代碼（無 fetch、XMLHttpRequest 等）。我們不會蒐集或傳送您的任何個人資料、對話內容或使用數據。您的所有設定皆保存在您的本地瀏覽器中；頁面重新載入或離開時還沒送出的字只會暫存在該分頁，放回日記後刪除。
 
 免責聲明：
 本擴充功能為非官方的趣味主題修改（Reskin）工具，與 Anthropic (Claude)、OpenAI (ChatGPT)、Google (Gemini) 無任何關聯、授權或代言關係。
@@ -92,7 +92,7 @@ How to use:
 5. Click "Close" in the top-right to dismiss the theme; a small floating book button appears at the bottom-right to bring it back with one click (or reopen it from the Chrome toolbar extension icon).
 
 Privacy:
-This extension operates entirely locally. It contains no outbound network requests (no fetch, XMLHttpRequest, WebSocket, or any other form of external communication). We collect and transmit none of your personal data, conversation content, or usage metrics. All preferences are saved in your local browser storage; text you have not sent yet is held in the tab only while a page reloads, then put back into the diary and deleted.
+This extension operates entirely locally. It contains no outbound network requests (no fetch, XMLHttpRequest, WebSocket, or any other form of external communication). We collect and transmit none of your personal data, conversation content, or usage metrics. All preferences are saved in your local browser storage; if a page reloads or you leave it, text you have not sent yet is held in that tab only, then put back into the diary and deleted.
 
 Disclaimer:
 This is an unofficial, fan-made visual reskin tool with no affiliation, authorization, or endorsement from Anthropic (Claude), OpenAI (ChatGPT), or Google (Gemini).
