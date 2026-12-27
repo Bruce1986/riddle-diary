@@ -1721,6 +1721,42 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  for (const leaveAt of [0, 8000]) {
+    const when = leaveAt ? "切走" : "等不到回覆";
+    const finish = (p) => {
+      if (leaveAt) { p.h.clock.tick(leaveAt); p.go("/chat/b", 100); }
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "1. 買菜\n2. 煮飯");
+      p.h.cleanup();
+    };
+    const convs = { ...A, "/chat/b": ["b 問", "b 答"] };
+
+    it(`按了送出鍵才整理成清單、又沒收下，${when}時字要回到日記`, () => {
+      const p = livePlatform({ url: "/chat/a", convs, blocked: true });
+      p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        p.h.win.setTimeout(() => { p.editor().textContent = "買菜煮飯"; }, 100);
+        return true;
+      };
+      p.h.clock.tick(1000);
+      p.h.type("1. 買菜\n2. 煮飯");
+      finish(p);
+    });
+
+    it(`平台整理成清單並收下，5 秒後失敗、放回原文，${when}時字要回到日記`, () => {
+      const p = livePlatform({ url: "/chat/a", convs });
+      p.h.doc.execCommand = () => { p.editor().textContent = "買菜煮飯"; return true; };
+      p.onSend = () => p.h.win.setTimeout(() => {
+        Array.from(p.h.doc.querySelectorAll('[data-testid="user-message"]')).pop().remove();
+        p.editor().textContent = "1. 買菜\n2. 煮飯";
+      }, 5000);
+      p.h.clock.tick(1000);
+      p.h.type("1. 買菜\n2. 煮飯");
+      finish(p);
+    });
+  }
+
   it("上一句沒收下、還留在平台輸入框，改寫別的句子卻沒寫進去：不得送出上一句", async () => {
     const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
     p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;

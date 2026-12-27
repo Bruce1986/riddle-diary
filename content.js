@@ -1286,7 +1286,8 @@
       // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
       if (location.href === lastUrl) {
         const box = document.querySelector(SELECTORS.editor);
-        const refused = wrote && box && squash(box.textContent) === wrote && !newUserMessages(mine).length;
+        const left = box ? squash(box.textContent) : "";
+        const refused = !!left && (left === wrote || sameText(left, text)) && !newUserMessages(mine).length;
         unsent = refused ? mine : null;
         mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
       }

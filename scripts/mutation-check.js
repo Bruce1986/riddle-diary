@@ -661,8 +661,18 @@ const MUTATIONS = [
   },
   {
     name: "輸入框沒清空就當成沒收，不看頁面上的新訊息",
-    find: " === wrote && !newUserMessages(mine).length;",
-    replace: " === wrote;",
+    find: "(left === wrote || sameText(left, text)) && !newUserMessages(mine).length;",
+    replace: "(left === wrote || sameText(left, text));",
+  },
+  {
+    name: "沒收下時只認寫入後的樣子（晚一點整理、放回原文就不還）",
+    find: "(left === wrote || sameText(left, text)) && !newUserMessages(mine).length;",
+    replace: "left === wrote && !newUserMessages(mine).length;",
+  },
+  {
+    name: "沒收下時不認寫入後的樣子（認不出的整理就不還）",
+    find: "(left === wrote || sameText(left, text)) && !newUserMessages(mine).length;",
+    replace: "sameText(left, text) && !newUserMessages(mine).length;",
   },
   {
     name: "按下 aria-disabled 的送出鍵",
