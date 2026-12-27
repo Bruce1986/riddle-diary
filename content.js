@@ -122,7 +122,8 @@
   let phase = "idle";
   const queued = [];
   // 本回合這一則，還沒看到它真的送出去（按到送出鍵之前）。這時切走、闔上再翻開、或等不到，要還給使用者。
-  // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；entered：按過 Enter。
+  // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；
+  // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
   let unsent = null;
   let overlay = null;
   let fontsInjected = false;
@@ -419,10 +420,13 @@
     return text.replace(/\s+/g, "");
   }
 
-  // 改用 Enter 送出時，平台可能收下後馬上換掉輸入框，看不到它清空；訊息已經在頁面上就是送出了
-  function appearedOnPage({ full, before, entered }) {
-    return entered && Array.from(document.querySelectorAll(SELECTORS.userMsg))
-      .some((node) => !before.has(node) && squash(cleanText(node)).endsWith(squash(full)));
+  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了
+  function appearedOnPage(mine) {
+    return mine.entered && newUserMessages(mine).some((node) => squash(cleanText(node)).endsWith(squash(mine.full)));
+  }
+
+  function newUserMessages({ before }) {
+    return Array.from(document.querySelectorAll(SELECTORS.userMsg)).filter((node) => !before.has(node));
   }
 
   // 等不到、或不該再送了
@@ -444,6 +448,7 @@
 
   // 擴充更新後沒重新整理的分頁：不知道換頁了沒、也收不到回覆，等著送的訊息還給使用者
   function warnStaleTab() {
+    takeBackUnsent();
     giveBack();
     ink(t("stale_tab"), "rd-diary");
   }
@@ -465,7 +470,7 @@
       const known = keepPath && prev.get(node);
       const text = node.textContent;
       lastRenderedNodes.set(node, {
-        path: known && known.text === text ? known.path : location.pathname,
+        path: known && known.text === text ? known.path : pageKey(location),
         text,
       });
     });
@@ -488,7 +493,7 @@
   // 別的對話留下來的節點。平台沿用節點只換文字的，rememberNodes 已改記成目前路徑，不算。
   function isLeftoverNode(node) {
     const known = lastRenderedNodes.get(node);
-    return !!known && known.path !== location.pathname;
+    return !!known && known.path !== pageKey(location);
   }
 
   // 監看 SPA 換頁：各 AI 對話平台在側邊欄切換對話多半不會重整頁面，
@@ -507,7 +512,7 @@
   window.addEventListener("popstate", (e) => {
     if (!e.isTrusted) return;
     if (isConversationPath(location.pathname)) historyTarget = location.pathname;
-    if (location.href !== lastUrl) rememberNewNodes(new URL(lastUrl).pathname);
+    if (location.href !== lastUrl) rememberNewNodes(pageKey(new URL(lastUrl)));
   }, true);
 
   // 點了通往別的對話的連結（平台側邊欄，或日記的歷史面板代點）也是。只記目標、不在這裡重置：
@@ -522,6 +527,11 @@
   // 還沒開始聊的新對話頁（不含 GPT、專案頁）
   function isNewPage(pathname) {
     return pathname === "/" || pathname === PLATFORM.newChatPath;
+  }
+
+  // 節點記在哪一頁名下。無痕／臨時對話整段都停在新對話頁、只差參數，所以新對話頁要連參數一起記
+  function pageKey({ pathname, search }) {
+    return isNewPage(pathname) ? pathname + search : pathname;
   }
 
   // 除了每 700ms 輪詢一次，寫新訊息、按送出鍵、回合收尾之前也要先呼叫：
@@ -540,8 +550,11 @@
     // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
     let wasNonConvo = true;
     let oldPath = null;
+    let oldSearch = "";
+    let oldKey = null;
     try {
-      oldPath = new URL(oldUrl).pathname;
+      ({ pathname: oldPath, search: oldSearch } = new URL(oldUrl));
+      oldKey = pageKey({ pathname: oldPath, search: oldSearch });
       wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
     } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
     const intoConvo = isConversationPath(location.pathname);
@@ -552,14 +565,16 @@
       // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的。
       // 日記闔著、停用或還沒建立時也要改（在平台上聊了第一則才翻回）。
       lastRenderedNodes.forEach((known) => {
-        if (known.path === oldPath) known.path = location.pathname;
+        if (known.path === oldKey) known.path = pageKey(location);
       });
       trackVisibleNodes(); // 剛出現、還沒記過的（第一則和它的回覆）也是這個對話的
     } else if (isNewPage(location.pathname)) {
-      rememberNewNodes(oldPath); // 來到新對話頁，這裡不會有訊息：沒記過的節點都是上一頁留下的
+      rememberNewNodes(oldKey); // 來到新對話頁，這裡不會有訊息：沒記過的節點都是上一頁留下的
     }
-    // 只改參數、或平台自己改新對話頁的網址（例如 / → /new）不算切走，排隊的訊息留著
-    const samePlace = location.pathname === oldPath || (isNewPage(oldPath) && isNewPage(location.pathname));
+    // 既有對話只改參數、或平台自己改新對話頁的路徑（例如 / → /new）不算切走，排隊的訊息留著。
+    // 新對話頁之間只要參數不同就算切走：無痕／臨時對話整段都停在新對話頁，只差參數
+    const newToNew = isNewPage(oldPath) && isNewPage(location.pathname);
+    const samePlace = newToNew ? location.search === oldSearch : location.pathname === oldPath;
     if (!samePlace && !becameConvo) leave();
     // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
     // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
@@ -1188,14 +1203,22 @@
     }
     let attempts = 0;
     const mine = unsent;
+    // 寫進去之後的樣子，按送出鍵前用來認出內容被平台換掉了沒。編輯器可能隨即整理格式
+    // （例如「1. 」轉成清單），所以整理完再記一次
+    let wrote = squash(ed.textContent);
+    Promise.resolve().then(() => { wrote = squash(ed.textContent); });
     const sent = () => { if (unsent === mine) unsent = null; };
     const trySend = () => {
       checkUrl();
       if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）
       if (!extValid()) return; // 認不出換頁了沒，也不按
-      // 輸入框被平台換掉、寫的字沒跟過去：按下去送的是別的草稿。這一則稍後會還給使用者
+      // 輸入框或裡面的字被平台換掉：按下去送的是別的草稿。這一則稍後會還給使用者
       const box = ed.isConnected ? ed : document.querySelector(SELECTORS.editor);
-      if (box !== ed && !(box && squash(box.textContent).includes(squash(text)))) return;
+      const now = box ? squash(box.textContent) : "";
+      if (!(box === ed && now === wrote) && !now.includes(squash(text))) {
+        if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
+        return;
+      }
       const btn = document.querySelector(SELECTORS.sendBtn);
       if (btn && !btn.disabled) {
         btn.click();
@@ -1219,14 +1242,17 @@
           })
         )
       );
-      // 輸入框清空了才算送出；還在（或輸入框被換掉）就當成沒送出，切走或逾時會還給使用者
+      // 輸入框當場清空就是收下了。晚一點才清空的，可能只是換頁時換了內容，頁面上還要多出使用者的訊息才算。
+      // 其他情形（或輸入框被換掉）當成沒送出，切走或逾時會還給使用者
+      const cleared = () => !ed.textContent.trim();
+      if (cleared()) return sent();
       const confirm = () => {
         checkUrl();
         if (unsent !== mine || !ed.isConnected) return;
-        if (ed.textContent.trim()) setTimeout(confirm, 100);
-        else sent();
+        if (cleared() && newUserMessages(mine).length) sent();
+        else setTimeout(confirm, 100);
       };
-      confirm(); // 立刻先看一次：收下後馬上切走，就再也看不到這個輸入框了
+      setTimeout(confirm, 100);
     };
     setTimeout(trySend, 50);
     return true;

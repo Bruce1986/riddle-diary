@@ -98,17 +98,17 @@ const MUTATIONS = [
   },
   {
     name: "點歷史面板時把節點一律記成目前路徑（切走又切回來要白等到過期）",
-    find: "path: known && known.text === text ? known.path : location.pathname,",
+    find: "path: known && known.text === text ? known.path : pageKey(location),",
     replace: "path: location.pathname,",
   },
   {
     name: "重記節點時不比文字（平台沿用節點換文字時要白等到過期）",
-    find: "path: known && known.text === text ? known.path : location.pathname,",
+    find: "path: known && known.text === text ? known.path : pageKey(location),",
     replace: "path: known ? known.path : location.pathname,",
   },
   {
     name: "不比路徑，記過的節點一律算舊的（切走又切回來要白等到過期）",
-    find: "return !!known && known.path !== location.pathname;",
+    find: "return !!known && known.path !== pageKey(location);",
     replace: "return !!known;",
   },
   {
@@ -138,8 +138,8 @@ const MUTATIONS = [
   },
   {
     name: "平台自己改網址也算切走（剛寫的第一則訊息漏送）",
-    find: " || (isNewPage(oldPath) && isNewPage(location.pathname));",
-    replace: ";",
+    find: "newToNew ? location.search === oldSearch : location.pathname === oldPath;",
+    replace: "location.pathname === oldPath;",
   },
   {
     name: "從新對話頁點歷史面板切走不算切走（送出另一個對話的草稿）",
@@ -148,7 +148,7 @@ const MUTATIONS = [
   },
   {
     name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
-    find: "if (known.path === oldPath) known.path = location.pathname;",
+    find: "if (known.path === oldKey) known.path = pageKey(location);",
     replace: "",
   },
   {
@@ -158,8 +158,8 @@ const MUTATIONS = [
   },
   {
     name: "同一個對話只換 query 也算切走（剛寫的訊息漏送）",
-    find: "const samePlace = location.pathname === oldPath || (",
-    replace: "const samePlace = (",
+    find: "newToNew ? location.search === oldSearch : location.pathname === oldPath;",
+    replace: "newToNew && location.search === oldSearch;",
   },
   {
     name: "不經面板換到別的對話不算切走（送出另一個對話的草稿）",
@@ -385,13 +385,13 @@ const MUTATIONS = [
   },
   {
     name: "改用 Enter 送出後一律當成沒送出",
-    find: "        else sent();\n",
-    replace: "",
+    find: "      if (cleared()) return sent();\n",
+    replace: "      return;\n",
   },
   {
     name: "改用 Enter 送出後一律當成已送出",
-    find: "        if (ed.textContent.trim()) setTimeout(confirm, 100);\n        else sent();\n",
-    replace: "        sent();\n",
+    find: "      if (cleared()) return sent();\n",
+    replace: "      return sent();\n",
   },
   {
     name: "平台換掉輸入框時當成已送出",
@@ -445,18 +445,18 @@ const MUTATIONS = [
   },
   {
     name: "改去 GPT、專案頁不算切走（排隊的字送到那裡）",
-    find: " || (isNewPage(oldPath) && isNewPage(location.pathname));",
-    replace: " || (wasNonConvo && !intoConvo);",
+    find: "const newToNew = isNewPage(oldPath) && isNewPage(location.pathname);",
+    replace: "const newToNew = !isConversationPath(oldPath) && !intoConvo;",
   },
   {
     name: "按上一頁時不補記剛出現的訊息（送進上一頁以外的對話）",
-    find: "    if (location.href !== lastUrl) rememberNewNodes(new URL(lastUrl).pathname);\n",
+    find: "    if (location.href !== lastUrl) rememberNewNodes(pageKey(new URL(lastUrl)));\n",
     replace: "",
   },
   {
     name: "上一頁的監聽比平台晚（換好的畫面被當成舊的）",
-    find: "rememberNewNodes(new URL(lastUrl).pathname);\n  }, true);",
-    replace: "rememberNewNodes(new URL(lastUrl).pathname);\n  });",
+    find: "rememberNewNodes(pageKey(new URL(lastUrl)));\n  }, true);",
+    replace: "rememberNewNodes(pageKey(new URL(lastUrl)));\n  });",
   },
   {
     name: "Enter 送出後馬上換掉輸入框，同一句又放回",
@@ -465,23 +465,28 @@ const MUTATIONS = [
   },
   {
     name: "還沒按 Enter 就看頁面上有沒有同一句",
-    find: "    return entered && Array",
-    replace: "    return Array",
+    find: "    return mine.entered && ",
+    replace: "    return ",
   },
   {
     name: "頁面上本來就有同一句，當成已送出",
-    find: "!before.has(node) && ",
-    replace: "",
+    find: ".filter((node) => !before.has(node));",
+    replace: ";",
   },
   {
     name: "Enter 後只看一次輸入框清空了沒",
-    find: "        if (ed.textContent.trim()) setTimeout(confirm, 100);\n        else sent();\n",
-    replace: "        if (!ed.textContent.trim()) sent();\n",
+    find: "        else setTimeout(confirm, 100);\n",
+    replace: "",
   },
   {
     name: "Enter 後沒有立刻看輸入框（收下後馬上切走，同一句又放回）",
-    find: "      confirm(); // 立刻先看一次：收下後馬上切走，就再也看不到這個輸入框了\n",
-    replace: "      setTimeout(confirm, 50);\n",
+    find: "      if (cleared()) return sent();\n",
+    replace: "",
+  },
+  {
+    name: "輸入框晚一點才清空就當成已送出（其實是換頁時換了內容，丟字）",
+    find: "if (cleared() && newUserMessages(mine).length) sent();",
+    replace: "if (cleared()) sent();",
   },
   {
     name: "Enter 後看輸入框前沒先檢查網址",
@@ -490,13 +495,43 @@ const MUTATIONS = [
   },
   {
     name: "輸入框被換成別的草稿仍按送出鍵",
-    find: "      if (box !== ed && !(box && squash(box.textContent).includes(squash(text)))) return;\n",
-    replace: "",
+    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    replace: "if (box === ed && now !== wrote && !now.includes(squash(text))) {",
+  },
+  {
+    name: "同一個輸入框的內容被換成別的草稿仍按送出鍵",
+    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    replace: "if (box !== ed && !now.includes(squash(text))) {",
   },
   {
     name: "輸入框被換掉一律不送（字有跟過去也不送）",
-    find: "      if (box !== ed && !(box && squash(box.textContent).includes(squash(text)))) return;\n",
-    replace: "      if (box !== ed) return;\n",
+    find: "if (!(box === ed && now === wrote) && !now.includes(squash(text))) {",
+    replace: "if (!(box === ed && now === wrote)) {",
+  },
+  {
+    name: "平台自動整理格式後就認不出是自己寫的（永遠送不出去）",
+    find: "    Promise.resolve().then(() => { wrote = squash(ed.textContent); });\n",
+    replace: "",
+  },
+  {
+    name: "輸入框清空時沒看頁面上是不是已經送出（同一句又放回）",
+    find: "        if (!now) mine.entered = true;",
+    replace: "",
+  },
+  {
+    name: "新對話頁之間參數不同也不算切走（無痕寫的字送進一般對話）",
+    find: "newToNew ? location.search === oldSearch : location.pathname === oldPath;",
+    replace: "newToNew || location.pathname === oldPath;",
+  },
+  {
+    name: "無痕對話開新對話、畫面還沒換好就送（送進舊的無痕對話）",
+    find: "return isNewPage(pathname) ? pathname + search : pathname;",
+    replace: "return pathname;",
+  },
+  {
+    name: "失效分頁提示前沒收回還沒送出的那一則",
+    find: "    takeBackUnsent();\n    giveBack();\n    ink(t(\"stale_tab\")",
+    replace: "    giveBack();\n    ink(t(\"stale_tab\")",
   },
   {
     name: "送出失敗後停在回合中",
