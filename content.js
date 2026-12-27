@@ -1303,7 +1303,7 @@
       // 輸入框或裡面的字被平台換掉：按下去送的是別的草稿。這一則稍後會還給使用者
       const box = ed.isConnected ? ed : document.querySelector(SELECTORS.editor);
       const now = box ? squash(box.textContent) : "";
-      const ours = sameText(now, text) || (box === ed && now === wrote && (now !== was || again));
+      const ours = sameText(now, text) || (!!now && now === wrote && (now !== was || again));
       if (!ours) {
         if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
         if (appearedOnPage(mine)) return sent();

@@ -1688,6 +1688,39 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  for (const button of [true, false]) {
+    it(`輸入框原本有舊草稿，平台在寫入後馬上清空（${button ? "有送出鍵" : "只能按 Enter"}）：字要回到日記`, async () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, button, drafts: { "/chat/a": "舊草稿" } });
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        Promise.resolve().then(() => { p.editor().textContent = ""; });
+        return true;
+      };
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      await new Promise((resolve) => setImmediate(resolve));
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  it("輸入框原本有舊草稿，平台先清空、0.2 秒後才放進來：等它放好才送", async () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, drafts: { "/chat/a": "舊草稿" } });
+    p.h.doc.execCommand = (_c, _u, value) => {
+      p.editor().textContent = "";
+      p.h.win.setTimeout(() => { p.editor().textContent = value; }, 200);
+      return true;
+    };
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    await new Promise((resolve) => setImmediate(resolve));
+    p.h.clock.tick(2000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.h.cleanup();
+  });
+
   it("上一句沒收下、還留在平台輸入框，改寫別的句子卻沒寫進去：不得送出上一句", async () => {
     const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
     p.h.doc.querySelector('[data-testid="send-button"]').disabled = false;
