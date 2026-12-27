@@ -1,6 +1,6 @@
 # Privacy Policy ｜ 隱私政策
 
-_Last updated / 最後更新：2026-07-07_
+_Last updated / 最後更新：2026-12-27_
 
 ## English
 

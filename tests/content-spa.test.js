@@ -1504,7 +1504,11 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
         page.host.appendChild(editor);
       } else {
         editor = page.addEditor();
-        editor.addEventListener("keydown", () => { if (onEnter !== "ignore") send(); });
+        editor.tabIndex = 0;
+        editor.addEventListener("keydown", () => {
+          if (onEnter === "ignore" || (onEnter === "focused" && h.doc.activeElement !== editor)) return;
+          send();
+        });
       }
       if (chatgpt) editor.id = "prompt-textarea";
       editor.textContent = drafts[cur] || "";
@@ -1792,7 +1796,6 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
 
   it("送出後不碰滑鼠接著寫：焦點在日記輸入框，不在被蓋住的平台輸入框", () => {
     const p = livePlatform({ url: "/chat/a", convs: A });
-    p.editor().tabIndex = 0;
     p.h.clock.tick(1000);
     p.h.type("第一句");
     p.h.clock.tick(1);
@@ -1810,11 +1813,34 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
 
   it("寫進平台後馬上還焦點，不等計時器：這時按的鍵不得混進送出的句子", async () => {
     const p = livePlatform({ url: "/chat/a", convs: A });
-    p.editor().tabIndex = 0;
     p.h.clock.tick(1000);
     p.h.type("第一句");
     await Promise.resolve();
     assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.cleanup();
+  });
+
+  it("平台只在輸入框有焦點時才收 Enter：送得出去，焦點馬上還給日記", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "focused" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(700);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.cleanup();
+  });
+
+  it("改用 Enter 送出時使用者正在選字：等選完才送，不打斷組字", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
+    ime("compositionstart");
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, []);
+    ime("compositionend");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
     p.h.cleanup();
   });
 

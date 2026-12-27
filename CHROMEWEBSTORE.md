@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — 墨水日記 · Ink Diary
 
-> Last Updated: 2026-07-07
+> Last Updated: 2026-12-27
 
 ## Store Listing
 
@@ -56,7 +56,7 @@ zh-Hant (繁體中文)
 ## English Locale (en) — Chrome Web Store Multi-Locale Listing
 
 > Ready to paste when uploading the English locale in the Chrome Web Store Developer Dashboard.
-> Last Updated: 2026-07-07
+> Last Updated: 2026-12-27
 
 **Extension Name** [REQUIRED]
 Ink Diary

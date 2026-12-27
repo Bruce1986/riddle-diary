@@ -589,6 +589,21 @@ const MUTATIONS = [
     replace: "\\s*:?\\s*/i",
   },
   {
+    name: "按 Enter 時沒先把焦點放回平台輸入框（有的平台不收，每則都送不出去）",
+    find: "      ed.focus(); // 有的平台",
+    replace: "      // 有的平台",
+  },
+  {
+    name: "按完 Enter 沒把焦點還給日記",
+    find: "        )\n      );\n      overlay.querySelector(\"#rd-pen\").focus();\n",
+    replace: "        )\n      );\n",
+  },
+  {
+    name: "選字選到一半就改用 Enter 送出（打斷組字）",
+    find: "if (composing) { // 下面要借用焦點",
+    replace: "if (false) { // 下面要借用焦點",
+  },
+  {
     name: "Enter 後看輸入框前沒先檢查網址",
     find: "        checkUrl();\n        if (unsent !== mine) return;\n",
     replace: "        if (unsent !== mine) return;\n",

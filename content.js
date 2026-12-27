@@ -1274,7 +1274,12 @@
         setTimeout(trySend, 50);
         return;
       }
+      if (composing) { // 下面要借用焦點，會打斷使用者正在選的字：等選完
+        setTimeout(trySend, 100);
+        return;
+      }
       mine.entered = true;
+      ed.focus(); // 有的平台只在輸入框有焦點時才收 Enter
       ["keydown", "keyup"].forEach((type) =>
         ed.dispatchEvent(
           new KeyboardEvent(type, {
@@ -1287,6 +1292,7 @@
           })
         )
       );
+      overlay.querySelector("#rd-pen").focus();
       // 輸入框很快清空就是收下了。過了約 0.5 秒才清空、或剛來到新對話頁時，可能是平台這時才換上
       // 新頁的內容，頁面上還要多出使用者的訊息才算。
       // 其他情形（或輸入框被換掉）當成沒送出，切走或逾時會還給使用者
