@@ -7,6 +7,7 @@
 // 任何突變若測試仍全綠＝倖存（surviving mutant）＝該保護沒有測試把關，腳本以非零碼結束。
 //
 // 用法：npm run test:mutation（需 git 工作樹的 content.js 乾淨）
+// 全部跑一輪要半小時以上；CI 分份平行跑：node scripts/mutation-check.js 1/4（第 1 份，共 4 份）
 // 還原保證：每隻突變跑完即 git checkout 還原；例外／SIGINT／SIGTERM 也會在收尾 handler 還原。
 // 前置：先跑一次未突變的基準測試，紅燈直接中止——否則套件本來就紅時每隻突變都「假 killed」。
 "use strict";
@@ -47,11 +48,6 @@ const MUTATIONS = [
     replace: "const inExistingConvo = PLATFORM.isExistingConversationPath(location.pathname);",
   },
   {
-    name: "送出前就標記已帶人設（第一則寫入失敗後重送不帶人設）",
-    find: "if (withPersona) toSend = getPersona() + text;",
-    replace: "if (withPersona) { toSend = getPersona() + text; personaSent = true; }",
-  },
-  {
     name: "翻書動畫中被重置時沒移除書封（透明書封殘留、開場白被擋）",
     find: "if (cover) cover.remove();\n    }",
     replace: "\n    }",
@@ -80,11 +76,6 @@ const MUTATIONS = [
     name: "回合中從歷史面板切對話不放棄本回合（排隊訊息送進別的對話）",
     find: "const becameConvo = wasNonConvo && intoConvo && !pickedFromHistory;",
     replace: "const becameConvo = wasNonConvo && intoConvo;",
-  },
-  {
-    name: "點目前這個對話也當成離開（回覆與排隊訊息卡住）",
-    find: " || link.pathname === location.pathname) return;",
-    replace: ") return;",
   },
   {
     name: "點了別的對話就當成離開，不看網址有沒有變（平台沒換頁時本回合卡住）",
@@ -210,11 +201,6 @@ const MUTATIONS = [
     name: "平台用 content-visibility:hidden 藏起來的內容被帶進日記",
     find: "      .filter((el) => getComputedStyle(el).contentVisibility === \"auto\")\n",
     replace: "      .filter(() => true)\n",
-  },
-  {
-    name: "換頁後立刻按翻回，不先檢查網址（新對話第一則沒有人設）",
-    find: "      if (overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用闔上時的狀態處理掉\n",
-    replace: "",
   },
   {
     name: "換頁後立刻從 popup 重新啟用，不先檢查網址（新對話第一則沒有人設）",
@@ -614,9 +600,9 @@ const MUTATIONS = [
     replace: "",
   },
   {
-    name: "按下送出鍵後離開了仍把那句放回（送錯對話）",
-    find: "if (unsent !== mine && (current !== mine || seq !== resetSeq || phase !== \"turn\")) return;",
-    replace: "if (unsent !== mine && (current !== mine || phase !== \"turn\")) return;",
+    name: "本回合結束後仍盯著那一句",
+    find: "if (unsent !== mine && (current !== mine || phase !== \"turn\")) return;",
+    replace: "if (unsent !== mine && current !== mine) return;",
   },
   {
     name: "輸入框沒清空就當成沒收，不看頁面上的新訊息",
@@ -645,8 +631,8 @@ const MUTATIONS = [
   },
   {
     name: "下一句開始後仍盯著上一句（把下一句的狀態清掉）",
-    find: "(current !== mine || seq",
-    replace: "(seq",
+    find: "(current !== mine || phase !== \"turn\")",
+    replace: "(phase !== \"turn\")",
   },
   {
     name: "舊草稿包含這一句就照送（送出舊草稿）",
@@ -970,6 +956,12 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
   console.log("✅ 基準測試全綠，開始突變");
 }
 
+const [part, parts] = (process.argv[2] || "1/1").split("/").map(Number);
+if (!(part >= 1 && part <= parts)) {
+  console.error("✖ 分份要寫成 第幾份/共幾份，例如 1/4");
+  process.exit(2);
+}
+
 const survivors = [];
 const results = [];
 
@@ -984,6 +976,7 @@ for (const [i, m] of MUTATIONS.entries()) {
     }
     mutated = mutated.replace(e.find, e.replace);
   }
+  if (i % parts !== part - 1) continue; // 樣式對不對得上，每一份都檢查全部
   let run;
   try {
     mutationOnDisk = true;

@@ -1549,6 +1549,117 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     return next;
   }
 
+  it("Enter 沒被收下、平台隨即換上空的輸入框：不得當成已送出", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(700);
+    p.swap("/chat/a");
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("Enter 沒被收下、平台自己從 / 換到 /new 時清空輸入框：不得當成已送出", () => {
+    const p = livePlatform({ url: "/", button: false, onEnter: "ignore", reuse: true });
+    p.h.clock.tick(1000);
+    p.go("/new", 1850);
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(45000);
+    assert.deepEqual(p.sent, []);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("平台收下了、輸入框卻還留著那句：不得又放回日記", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.doc.querySelector('[data-testid="send-button"]').addEventListener("click", () => { p.editor().textContent = "第一句"; });
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.sent.length, 1);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("回覆寫完後，平台輸入框又出現同一句（例如在平台上改寫那則訊息）：切走時不得放回日記", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    p.h.doc.querySelectorAll('[data-testid="user-message"]')[1].remove();
+    p.editor().textContent = "第一句";
+    p.h.clock.tick(2000);
+    p.go("/chat/b", 0);
+    p.h.clock.tick(5000);
+    assert.strictEqual(p.sent.length, 1);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("用 Enter 送出、清空前就轉址，畫面上的訊息又和原文不同：仍認得已送出", () => {
+    const p = livePlatform({ url: "/new", button: false, onEnter: "ignore" });
+    p.h.clock.tick(5000);
+    p.h.type("1. 牛奶");
+    p.editor().addEventListener("keydown", () => {
+      p.h.win.setTimeout(() => p.h.nav("/chat/x"), 50);
+      p.h.win.setTimeout(() => { p.editor().textContent = ""; }, 250);
+      p.h.win.setTimeout(() => { p.h.page.addUserMsg("牛奶"); p.reply("一 答"); }, 600);
+    });
+    p.h.clock.tick(20000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("用 Enter 送出後，焦點當下就回到日記，不等下一輪", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    let during = 0;
+    const active = [];
+    p.editor().addEventListener("focusin", () => { // 比日記自己的 focusin 早排，趕在它還焦點之前看
+      during++;
+      p.h.win.setTimeout(() => active.push(p.h.doc.activeElement === p.h.pen()), 0);
+    });
+    p.h.clock.tick(3000);
+    assert.ok(during > 0);
+    assert.ok(active.every(Boolean));
+    p.h.cleanup();
+  });
+
+  it("等選字時換了對話：新對話鋪好之前寫的字要排隊，不得送進舊畫面", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.type("第二句");
+    const ime = (type) => p.h.pen().dispatchEvent(new p.h.win.Event(type, { bubbles: true }));
+    ime("compositionstart");
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    p.go("/chat/b", 3000);
+    p.h.clock.tick(900);
+    ime("compositionend");
+    p.h.type("第三句");
+    p.h.clock.tick(20000);
+    assert.ok(!p.sent.some(([path, text]) => path === "/chat/a" && text !== "第一句"), JSON.stringify(p.sent));
+    p.h.cleanup();
+  });
+
+  it("回覆寫完時焦點不在任何輸入框：回到日記", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    p.h.pen().blur();
+    p.reply("一 答");
+    p.h.clock.tick(20000);
+    assert.strictEqual(p.h.doc.activeElement, p.h.pen());
+    p.h.cleanup();
+  });
+
   it("還在等送出鍵能按時闔上再翻回：文字回到輸入框，之後不會自己送出", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
     p.h.clock.tick(1000);

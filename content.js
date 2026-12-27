@@ -320,7 +320,6 @@
       /* context 失效：退回無圖背景（純皮革色由 CSS box-shadow 撐起可視性） */
     }
     btn.addEventListener("click", function () {
-      if (overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用闔上時的狀態處理掉
       state.enabled = true;
       safeStorageSet({ rd_enabled: true });
       if (!overlay) {
@@ -564,7 +563,7 @@
   document.addEventListener("click", (e) => {
     checkUrl(); // 上次網址監看之後才出現的節點也補記（開新對話的可能是按鈕，不是連結）
     const link = e.target.closest && e.target.closest("a[href]");
-    if (!link || !isConversationPath(link.pathname) || link.pathname === location.pathname) return;
+    if (!link || !isConversationPath(link.pathname)) return;
     historyTarget = link.pathname;
   }, true);
 
@@ -1266,9 +1265,8 @@
     });
     // 看起來送出了，不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
     // 頁面上也沒有新訊息，就當成沒送出。看到本回合結束為止：平台可能只是慢，也可能更晚才失敗、把字放回去
-    const seq = resetSeq;
     const watch = () => {
-      if (unsent !== mine && (current !== mine || seq !== resetSeq || phase !== "turn")) return;
+      if (unsent !== mine && (current !== mine || phase !== "turn")) return;
       // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
       if (location.href === lastUrl) {
         const box = document.querySelector(SELECTORS.editor);
