@@ -1142,7 +1142,8 @@
       .forEach((el) => { el.style.contentVisibility = "visible"; });
     let text = (clone.innerText || "").replace(/\u00A0/g, " ").trim();
     rdTextHolder.replaceChildren();
-    text = text.replace(/^(Claude|ChatGPT|Gemini|Assistant|Model)\s+(responded|said)\s*:?\s*|^You\s+said\s*:?\s*/i, "");
+    // 平台給螢幕閱讀器的標籤（「You said:」）。後面沒有冒號或換行的是正文
+    text = text.replace(/^(?:(?:Claude|ChatGPT|Gemini|Assistant|Model)\s+(?:responded|said)|You\s+said)[^\S\n]*(?::|\n|$)\s*/i, "");
     cleanTextCache.set(node, { src: srcNow, out: text });
     return text;
   }

@@ -2799,6 +2799,22 @@ describe("渲染保護", () => {
     h.cleanup();
   });
 
+  it("正文以 You said、Claude said 開頭：原樣保留，只拿掉平台自己加的標籤", () => {
+    const h = createHarness({
+      beforeLoad: (win, page) => {
+        page.addUserMsg("You said the moon was full.");
+        page.addResponse("Claude said nothing.");
+        page.addUserMsg("You said:\n甲");
+        page.addResponse("Claude responded: 乙");
+        page.addUserMsg("You said\n丙");
+      },
+    });
+    h.clock.tick(400);
+    assert.deepEqual([...h.doc.querySelectorAll("#rd-feed .rd-line")].map((x) => x.textContent),
+      ["You said the moon was full.", "Claude said nothing.", "甲", "乙", "丙"]);
+    h.cleanup();
+  });
+
   it("平台對訊息用 content-visibility：auto 的整則與其中一段都要取得到文字，hidden 的不得帶進來", () => {
     const h = createHarness({
       beforeLoad: (win, page) => {

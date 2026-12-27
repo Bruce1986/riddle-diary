@@ -597,6 +597,21 @@ describe("stopBtn 對得到中文介面與新版 testid 的停止鍵", () => {
       }
     });
   }
+  // 對話標題也會出現在常駐按鈕的 aria-label 裡
+  for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
+    it(`${p.id}：aria-label 含 Stop 的其他按鈕 → 對不到`, () => {
+      for (const label of ["More options for How to Stop Smoking", "Stop smoking tips", "Stop recording"]) {
+        assert.equal(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn), null, label);
+      }
+    });
+  }
+  for (const p of [chatgptPlatform, geminiPlatform]) {
+    it(`${p.id}：英文介面的停止鍵 → 對得到`, () => {
+      for (const label of ["Stop", "Stop response", "Stop generating", "Stop streaming"]) {
+        assert.ok(doc(`<button aria-label="${label}"></button>`).querySelector(p.selectors.stopBtn), label);
+      }
+    });
+  }
   it("一般按鈕（送出）→ 對不到", () => {
     for (const p of [claudePlatform, chatgptPlatform, geminiPlatform]) {
       assert.equal(doc('<button aria-label="傳送"></button>').querySelector(p.selectors.stopBtn), null, p.id);

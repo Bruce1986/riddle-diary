@@ -38,8 +38,9 @@
       // 停止按鈕（僅串流中顯示）
       stopBtn:
         // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）。整個字串相等才算：
-        // 用子字串比對會連「停止朗讀」「停止聽寫」之類的按鈕一起對到，回覆會一直被判定為串流中。
-        'button[data-testid="stop-button"], button[aria-label*="Stop"], button[aria-label="停止"]',
+        // 用子字串比對會連「停止朗讀」、標題含 Stop 的對話選單鈕之類一起對到，一直被判定為串流中、送不出下一則。
+        // 英文字樣沒有實機確認，列出已知的幾種寫法。
+        'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="Stop response"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="停止"]',
       // AI 回覆訊息容器
       // 2026-12 改版後已無 data-message-author-role。外層 data-transcript-key 的值會變
       // （12-22 實測 "assistant-message-0"、12-23 實測 "assistant-item"），兩次都穩定存在的是

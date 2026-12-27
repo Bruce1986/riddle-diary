@@ -584,6 +584,11 @@ const MUTATIONS = [
     replace: "    // 平台可能早就",
   },
   {
+    name: "正文以 You said 開頭也當成平台標籤（日記少了開頭幾個字）",
+    find: "[^\\S\\n]*(?::|\\n|$)\\s*/i",
+    replace: "\\s*:?\\s*/i",
+  },
+  {
     name: "Enter 後看輸入框前沒先檢查網址",
     find: "        checkUrl();\n        if (unsent !== mine) return;\n",
     replace: "        if (unsent !== mine) return;\n",
