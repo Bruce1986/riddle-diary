@@ -1558,6 +1558,10 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
       go(path, delay) { h.nav(path); swap(path, delay); },
       reply: (text) => add(h.page, "assistant", text),
       editor: () => editor,
+      untilSent(step) { // 送不出去要失敗，不能一直等下去
+        for (let i = 0; i < 2000 && !sent.length; i++) h.clock.tick(step);
+        assert.ok(sent.length, "等不到送出");
+      },
       sendable() { p.blocked = false; h.doc.querySelectorAll("#host-fixture button").forEach((b) => { b.disabled = false; }); },
     });
   }
@@ -1718,6 +1722,27 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     await new Promise((resolve) => setImmediate(resolve));
     p.h.clock.tick(2000);
     assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.h.cleanup();
+  });
+
+  it("平台晚一點才放進來，送出後把舊草稿放回輸入框、訊息很慢才出現：不得當成沒送出", async () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] }, drafts: { "/chat/a": "舊草稿" } });
+    p.h.doc.execCommand = (_c, _u, value) => {
+      p.h.win.setTimeout(() => { p.editor().textContent = value; }, 200);
+      return true;
+    };
+    p.onSend = () => {
+      Array.from(p.h.doc.querySelectorAll('[data-testid="user-message"]')).pop().remove();
+      p.editor().textContent = "舊草稿";
+    };
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    await new Promise((resolve) => setImmediate(resolve));
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+    p.go("/chat/b", 100);
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
     p.h.cleanup();
   });
 
@@ -2285,7 +2310,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
         const p = livePlatform({ url, convs: { ...A, "/chat/b": ["b 問", "b 答"] }, button: false, onEnter: "slow" });
         p.h.clock.tick(1000);
         p.h.type("第一句");
-        while (!p.sent.length) p.h.clock.tick(50);
+        p.untilSent(50);
         p.h.clock.tick(200);
         leave(p);
         p.h.clock.tick(5000);
@@ -2733,7 +2758,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.go("/new", 300);
     p.h.clock.tick(3000);
     p.h.type("第一句");
-    while (!p.sent.length) p.h.clock.tick(50);
+    p.untilSent(50);
     p.h.clock.tick(200);
     p.h.click(p.h.page.addHistoryLink("/chat/a", "甲"));
     p.go("/chat/a");
@@ -2898,7 +2923,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     const p = livePlatform({ url: "/chat/a", convs: A, button: false });
     p.h.clock.tick(1000);
     p.h.type("第一句");
-    while (!p.sent.length) p.h.clock.tick(5);
+    p.untilSent(5);
     p.go("/chat/b");
     p.h.clock.tick(3000);
     assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
