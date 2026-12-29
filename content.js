@@ -473,7 +473,7 @@
   function sameText(inBox, text) {
     if (!inBox) return false;
     const plain = (s) => squash(s).replace(/[→←⇒…—×≠±“”‘’«»]/g, (c) => TYPOGRAPHY[c]);
-    // 去掉重複的：大多數規則改不到任何字，不去重的話，很長的一行會讓分頁卡住
+    // 去掉重複的：大多數規則改不到任何字，不去重的話，很長的一行每次要多花好幾倍時間
     const forms = TIDY_RULES.reduce((all, [find, to]) => [...new Set(all.concat(all.map((s) => s.replace(find, to))))], [text]);
     return forms.some((form) => plain(form) === plain(inBox));
   }
@@ -482,7 +482,10 @@
   function appearedOnPage(mine) {
     return mine.entered && newUserMessages(mine).some((node) => {
       const shown = cleanText(node);
-      return squash(shown).endsWith(squash(mine.full)) || sameText(squash(stripPersonaPrefix(shown)), mine.text);
+      if (squash(shown).endsWith(squash(mine.full))) return true;
+      const written = stripPersonaPrefix(shown);
+      // 帶著人設送的，頁面上的也要有：沒有的是別的對話裡剛好一樣的一句
+      return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);
     });
   }
 

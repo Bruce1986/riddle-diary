@@ -2906,7 +2906,35 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
-  // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
+  it("既有對話按 Enter 送出後闔上，平台整理過格式才收下、隨即換掉輸入框：已送出的字不得再出現", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(3000);
+    p.editor().remove();
+    p.h.page.addEditor();
+    p.h.page.addUserMsg("牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("新對話第一則（帶人設）按 Enter 沒被收下，不經連結就換到別的對話、那裡剛好有一樣的一句：文字放回輸入框", () => {
+    const p = livePlatform({ url: "/new", button: false, onEnter: "ignore", convs: { "/chat/b": ["繼續", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.type("繼續");
+    p.h.clock.tick(2000);
+    p.go("/chat/b", 0);
+    p.h.clock.tick(6000);
+    assert.strictEqual(p.h.pen().value, "繼續");
+    p.h.cleanup();
+  });
+
+  // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（比較不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
   it("貼上很長的一行、有很多不成對的記號，平台又整理過格式：比對不得卡住分頁", () => {
     const cost = (word) => {
       const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });

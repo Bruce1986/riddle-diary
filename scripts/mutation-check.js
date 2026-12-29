@@ -1103,18 +1103,28 @@ const MUTATIONS = [
   },
   {
     name: "頁面上的訊息整理過格式就認不出來（闔上再翻開，已送出的字又出現）",
-    find: " || sameText(squash(stripPersonaPrefix(shown)), mine.text);",
-    replace: ";",
+    find: "return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);",
+    replace: "return false;",
   },
   {
     name: "頁面上只要多出訊息就當成送出了（換到別的對話時丟字）",
-    find: "sameText(squash(stripPersonaPrefix(shown)), mine.text)",
-    replace: "!!shown",
+    find: "return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);",
+    replace: "return !!shown;",
   },
   {
     name: "比對頁面上的訊息時沒去掉人設（第一則已送出的字又出現）",
-    find: "sameText(squash(stripPersonaPrefix(shown)), mine.text)",
+    find: "sameText(squash(written), mine.text)",
     replace: "sameText(squash(shown), mine.text)",
+  },
+  {
+    name: "別的對話裡剛好有一樣的一句就當成送出了，不看有沒有帶人設（丟字）",
+    find: "(!mine.persona || written !== shown) && ",
+    replace: "",
+  },
+  {
+    name: "沒帶人設送出的也要頁面上有人設才認得（已送出的字又出現）",
+    find: "(!mine.persona || written !== shown) && ",
+    replace: "written !== shown && ",
   },
   {
     name: "等到逾時就改寫輸入框，不等使用者選完字",
