@@ -126,7 +126,7 @@
   // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；
   // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
   let unsent = null;
-  let current = null; // 本回合這一則，送出後仍記著
+  let current = null; // 本回合這一則，送出後仍記著，到回合結束為止
   let lastWrite = null; // 上次寫進平台輸入框的：原文（text）與平台整理後的樣子（wrote）
   let overlay = null;
   let fontsInjected = false;
@@ -403,6 +403,7 @@
       return;
     }
     phase = "idle";
+    current = null; // 回合結束，不再抓著這個對話的節點
     if (queued.length) return startTurn(queued.shift());
     const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
@@ -453,15 +454,27 @@
     return text.replace(/\s+/g, "");
   }
 
-  // 平台輸入框裡的（去掉空白後）是不是使用者寫的那句。平台可能把清單、連結、程式碼、箭頭等記號
-  // 整理成別的樣子，所以只比文字與數字；整句都是符號時就要完全相同
+  // 平台編輯器已知會做的格式整理：整理後記號就不見了
+  const TIDY_RULES = [
+    [/^\s*```.*$/gm, ""], // 程式碼圍欄
+    [/^\s*([-*_])\1{2,}\s*$/gm, ""], // 分隔線
+    [/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1"], // 連結
+    [/^\s*(?:>+\s+)*(?:(?:\d+[.)]|[-*+]|#{1,6})\s+)?(?:\[[ x]\]\s+)?/gim, ""], // 引言、清單、標題、待辦
+    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)(?=\S)(.+?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼
+  ];
+  // 會換成排版符號的，一律換回原本的寫法再比
+  const TYPOGRAPHY = {
+    "→": "->", "←": "<-", "⇒": "=>", "…": "...", "—": "--", "×": "*", "≠": "!=", "±": "+/-",
+    "“": '"', "”": '"', "‘": "'", "’": "'", "«": "<<", "»": ">>",
+  };
+
+  // 平台輸入框裡的（去掉空白後）是不是使用者寫的那句。平台可能整理過格式（每一種可能做、可能沒做，
+  // 所以各種組合都比）；其他符號都算內容，「1+2」和「1-2」不是同一句
   function sameText(inBox, text) {
-    const words = (s) => s.replace(/[^\p{L}\p{N}]/gu, "");
-    const tidied = words(text
-      .replace(/^\s*```.*$/gm, "")
-      .replace(/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1")
-      .replace(/^[\s>]*(\d+[.)]|[-*+]|#{1,6})\s+(\[x\]\s)?/gim, ""));
-    return inBox === squash(text) || (!!tidied && [tidied, words(text)].includes(words(inBox)));
+    if (!inBox) return false;
+    const plain = (s) => squash(s).replace(/[→←⇒…—×≠±“”‘’«»]/g, (c) => TYPOGRAPHY[c]);
+    const forms = TIDY_RULES.reduce((all, [find, to]) => all.concat(all.map((s) => s.replace(find, to))), [text]);
+    return forms.some((form) => plain(form) === plain(inBox));
   }
 
   // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了
@@ -476,6 +489,7 @@
   // 等不到、或不該再送了
   function giveBack() {
     phase = "idle";
+    current = null;
     unqueue();
   }
 
@@ -567,7 +581,8 @@
     setTimeout(() => {
       const active = document.activeElement;
       if (overlay && !overlay.classList.contains("rd-hidden") && active && active.closest(SELECTORS.editor)) {
-        overlay.querySelector("#rd-pen").focus();
+        // 書封還蓋著時看不到日記輸入框裡的草稿，焦點給書封（按 Enter 就是翻開）
+        (overlay.querySelector("#rd-cover") || overlay.querySelector("#rd-pen")).focus();
       }
     }, 0);
   });
@@ -595,6 +610,7 @@
     if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
     if (location.href === lastUrl) {
       trackVisibleNodes();
+      if (unsent && unsent.look) unsent.look(); // 闔上日記後只剩這裡還會看平台收下了沒
       return;
     }
     const oldUrl = lastUrl;
@@ -899,6 +915,8 @@
       if (inConvo && !nodes.length && tries <= MAX_TRIES) return;
       clearInterval(introPoll);
       introPoll = null;
+      // 等到逾時：眼前的輸入框可能還是上一個對話的。排隊的字還給使用者，不替使用者送
+      if (isStale || (inConvo && !nodes.length)) unqueue();
       if (inConvo && nodes.length) {
         renderExisting(nodes);
         if (pen) pen.focus();
@@ -1176,6 +1194,7 @@
 
   // ── 送出 + 接收 ─────────────────────────────────────────────────
   function submit() {
+    if (overlay.querySelector("#rd-cover")) return; // 書封還蓋著（例如用 Tab 鍵走到輸入框）：看不見的草稿不送
     composing = false; // 走到這裡一定不在選字。選字中輸入框被改寫的話，瀏覽器不會送 compositionend
     const pen = overlay.querySelector("#rd-pen");
     const raw = pen.value;
@@ -1291,7 +1310,7 @@
       mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
     };
     const watch = () => {
-      if (unsent !== mine && (current !== mine || phase !== "turn")) return;
+      if (current !== mine || phase !== "turn") return; // 回合結束或闔上日記後，交給網址監看（見 checkUrl）
       look();
       setTimeout(watch, 100);
     };
@@ -1351,17 +1370,21 @@
       const cleared = () => !ed.textContent.trim();
       if (cleared()) return sent();
       let beats = 0;
-      const confirm = () => {
-        beats++;
-        checkUrl();
-        if (unsent !== mine) return;
+      mine.look = () => {
         if (location.href !== lastUrl) return; // 擴充失效、認不出換頁：眼前可能是別的對話，不拿它來判斷，之後還給使用者
         if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
         if (ed.isConnected && cleared()) {
           const unsure = recentMove || beats > 5;
           if (!unsure || newUserMessages(mine).length) return sent();
         }
-        setTimeout(confirm, 100);
+      };
+      const confirm = () => {
+        beats++;
+        checkUrl();
+        if (unsent !== mine) return;
+        mine.look();
+        // 闔上日記後交給網址監看（見 checkUrl），不必一直看；前 0.6 秒照看，beats 才數得對
+        if (beats <= 5 || (current === mine && phase === "turn")) setTimeout(confirm, 100);
       };
       setTimeout(confirm, 100);
     };

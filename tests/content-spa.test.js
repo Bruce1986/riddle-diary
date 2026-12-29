@@ -3,13 +3,20 @@
 // 覆蓋 fix-loop 補回的 main 加固保護（WORKLOG 2026-07-12）：每條保護至少一個
 // 行為級測試，透過 tests/helpers/content-harness.js 的 jsdom＋假時鐘決定性驅動。
 // 突變驗證：scripts/mutation-check.js 會逐一破壞這些保護、確認本檔會轉紅。
+/* global WeakRef */
 "use strict";
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const v8 = require("node:v8");
+const vm = require("node:vm");
 const { createHarness, messages, claudePlatform } = require("./helpers/content-harness.js");
 
 const zh = messages.zh_TW;
+
+// 不必在啟動時加 --expose-gc
+v8.setFlagsFromString("--expose-gc");
+const collectGarbage = vm.runInNewContext("gc");
 
 // 便利斷言：feed 內某行文字包含指定字串
 function feedIncludes(h, snippet) {
@@ -3129,6 +3136,221 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     assert.deepEqual(p.sent, [["/project/p1", "第一句"], ["/project/p2", "第二句"]]);
     p.h.cleanup();
   });
+
+  for (const [what, go] of [
+    ["切到別的對話，21 秒才換好畫面", (p) => p.go("/chat/b", 21000)],
+    ["開新對話，21 秒才換好畫面", (p) => p.go("/new", 21000)],
+    ["切到別的對話，舊訊息先消失、21 秒才換好輸入框", (p) => { p.go("/chat/b", 21000); p.h.page.clearMessages(); }],
+  ]) {
+    it(`${what}：等到逾時就把字還給使用者，不得送進上一個對話`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+      p.h.clock.tick(1000);
+      go(p);
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(17000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.clock.tick(5000);
+      p.h.type("第一句"); // 畫面換好了，再按一次 Enter
+      p.h.clock.tick(1000);
+      assert.deepEqual(p.sent.map(([where]) => where), [p.h.win.location.pathname]);
+      p.h.cleanup();
+    });
+  }
+
+  // 書封還蓋著，輸入框裡有上一頁帶過來的草稿
+  function coveredDraft() {
+    const h = createHarness({
+      url: "https://claude.ai/new",
+      skipCover: false,
+      beforeLoad: (win, page) => {
+        win.sessionStorage.setItem("rd_pen", "看不見的草稿");
+        page.addEditor();
+        page.addSendBtn();
+      },
+    });
+    const enter = () => h.doc.activeElement.dispatchEvent(
+      new h.win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    return { h, enter };
+  }
+
+  it("書封還蓋著、平台自動聚焦自己的輸入框：按 Enter 是翻開書封，不得送出看不見的草稿", () => {
+    const { h, enter } = coveredDraft();
+    h.doc.querySelector(".ProseMirror").focus();
+    h.clock.tick(10);
+    enter();
+    h.clock.tick(5000);
+    assert.deepEqual(h.insertedTexts(), []);
+    assert.strictEqual(h.doc.getElementById("rd-cover"), null);
+    assert.strictEqual(h.pen().value, "看不見的草稿");
+    assert.strictEqual(h.doc.activeElement, h.pen());
+    h.cleanup();
+  });
+
+  it("書封還蓋著、用 Tab 鍵走到日記輸入框按 Enter：不得送出看不見的草稿", () => {
+    const { h, enter } = coveredDraft();
+    h.pen().focus();
+    enter();
+    h.clock.tick(5000);
+    assert.deepEqual(h.insertedTexts(), []);
+    assert.strictEqual(h.pen().value, "看不見的草稿");
+    h.cleanup();
+  });
+
+  for (const [text, draft] of [["1+2", "1-2"], ["a<b", "a>b"], ["-5 度", "5 度"], ["2*3", "23"], ["可以？", "可以！"]]) {
+    it(`只差符號的舊草稿（寫「${text}」、草稿「${draft}」）：不得當成同一句`, () => {
+      const convs = { ...A, "/chat/b": ["b 問", "b 答"] };
+      let p = livePlatform({ url: "/chat/a", convs });
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        p.h.win.setTimeout(() => { p.editor().textContent = draft; }, 20);
+        return true;
+      };
+      p.h.clock.tick(1000);
+      p.h.type(text);
+      p.h.clock.tick(45000);
+      assert.deepEqual(p.sent, []);
+      assert.strictEqual(p.h.pen().value, text);
+      p.h.cleanup();
+
+      // 已經收下、訊息還沒出現，平台把舊草稿放回輸入框
+      p = livePlatform({ url: "/chat/a", convs });
+      p.onSend = () => {
+        Array.from(p.h.doc.querySelectorAll('[data-testid="user-message"]')).pop().remove();
+        p.editor().textContent = draft;
+      };
+      p.h.clock.tick(1000);
+      p.h.type(text);
+      p.h.clock.tick(5000);
+      p.go("/chat/b", 100);
+      p.h.clock.tick(3000);
+      assert.strictEqual(p.sent.length, 1);
+      assert.strictEqual(p.h.pen().value, "");
+      p.h.cleanup();
+    });
+  }
+
+  for (const [text, tidied] of [
+    ["> 牛奶", "牛奶"],
+    ["- [ ] 牛奶", "牛奶"],
+    ["牛奶\n---\n起司", "牛奶起司"],
+    ["# **牛奶**", "**牛奶**"],
+    ["這是**重點**，用 `npm` 裝", "這是重點，用 npm 裝"],
+    ["~~牛奶~~ _起司_", "牛奶 起司"],
+    ["他說 \"好\"...", "他說 “好”…"],
+    ["牛奶 -- 2 * 3 != 5", "牛奶 — 2 × 3 ≠ 5"],
+  ]) {
+    it(`平台晚一點才把「${text.replace(/\n/g, " ")}」整理成「${tidied}」：照樣送得出去`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A });
+      p.h.doc.execCommand = (_c, _u, value) => {
+        p.editor().textContent = value;
+        p.h.win.setTimeout(() => { p.editor().textContent = tidied; }, 20);
+        return true;
+      };
+      p.h.clock.tick(1000);
+      p.h.type(text);
+      p.h.clock.tick(1000);
+      assert.deepEqual(p.sent, [["/chat/a", tidied]]);
+      p.h.cleanup();
+    });
+  }
+
+  for (const [what, options] of [["Enter 沒被理會", { button: false, onEnter: "ignore" }], ["按了送出鍵平台卻沒收", {}]]) {
+    for (const dead of [false, true]) {
+      it(`${what}就闔上日記${dead ? "、擴充又失效" : ""}：不得一直輪詢，翻開後字還在`, () => {
+        const p = livePlatform({ url: "/chat/a", convs: A, ...options });
+        p.h.clock.tick(1000);
+        p.blocked = true;
+        p.h.type("第一句");
+        p.h.clock.tick(5000);
+        p.h.click(p.h.doc.getElementById("rd-close"));
+        if (dead) p.h.win.chrome.runtime.id = undefined;
+        p.h.clock.tick(60000);
+        assert.strictEqual(p.h.clock.pendingCount(), dead ? 0 : 1, "闔上後只剩網址監看，失效後連它也停");
+        p.h.click(p.h.reopenBtn());
+        p.h.clock.tick(3000);
+        assert.deepEqual(p.sent, []);
+        assert.strictEqual(p.h.pen().value, "第一句");
+        p.h.cleanup();
+      });
+    }
+  }
+
+  it("Enter 送出後馬上闔上日記，平台過幾秒才收下、畫面上的訊息又和原文不同：翻開後不得又冒出同一句", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(3000);
+    p.editor().textContent = "";
+    p.h.page.addUserMsg("牛奶");
+    p.h.clock.tick(1000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("Enter 沒被收下就馬上闔上日記，平台 0.7 秒時才清空輸入框（換上新內容）：翻開後字還在", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(600);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(650);
+    p.editor().textContent = "";
+    p.h.clock.tick(2000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "第一句");
+    p.h.cleanup();
+  });
+
+  it("Enter 沒被收下，切走又馬上切回來（網址監看還沒輪到）、平台清空了同一個輸入框：文字回到輸入框", () => {
+    for (let at = 2000; at < 2700; at += 100) {
+      const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore", reuse: true });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(at);
+      p.go("/new", 100);
+      p.h.clock.tick(300);
+      p.go("/chat/a", 100);
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "第一句", `${at}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  for (const closed of [false, true]) {
+    it(`回合${closed ? "進行中闔上日記、換到別的對話" : "結束後平台換掉整批訊息節點"}：不得還抓著舊的節點`, async () => {
+      const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(500);
+      p.reply("第一則回答");
+      p.h.clock.tick(10000);
+      const userMessages = () => p.h.doc.querySelectorAll(claudePlatform.selectors.userMsg);
+      const old = new WeakRef(Array.from(userMessages()).pop());
+      p.h.type("第二句");
+      p.h.clock.tick(500);
+      if (closed) p.h.click(p.h.doc.getElementById("rd-close"));
+      else p.reply("第二則回答");
+      p.h.clock.tick(10000);
+      assert.strictEqual(p.sent.length, 2);
+      if (closed) p.go("/chat/b", 0);
+      else p.swap("/chat/a");
+      p.h.clock.tick(10000);
+      userMessages(); // jsdom 會留著每個選擇器上一次的結果，再查一次換掉
+      for (let i = 0; i < 10 && old.deref(); i++) {
+        await new Promise((resolve) => setImmediate(resolve)); // deref 過的物件到這一輪結束前不會被回收
+        collectGarbage();
+      }
+      assert.ok(!old.deref());
+      p.h.cleanup();
+    });
+  }
 });
 
 describe("闔上／翻回 與 staleness 生命週期", () => {

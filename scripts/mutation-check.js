@@ -259,8 +259,8 @@ const MUTATIONS = [
   },
   {
     name: "鋪好或收尾後仍當成不能送",
-    find: "    phase = \"idle\";\n    if (queued",
-    replace: "    if (queued",
+    find: "    phase = \"idle\";\n    current = null; // 回合結束",
+    replace: "    current = null; // 回合結束",
   },
   {
     name: "鋪好或收尾後不送出排隊的訊息",
@@ -279,8 +279,8 @@ const MUTATIONS = [
   },
   {
     name: "輪詢時不記眼前的節點（逐字寫上去的回合換頁後被鋪進別的對話）",
-    find: "      trackVisibleNodes();\n      return;\n",
-    replace: "      return;\n",
+    find: "      trackVisibleNodes();\n      if (unsent && unsent.look)",
+    replace: "      if (unsent && unsent.look)",
   },
   {
     name: "啟動監看時不先記眼前的節點（剛開頁就切走認不得舊畫面）",
@@ -516,8 +516,8 @@ const MUTATIONS = [
   },
   {
     name: "Enter 後只看一次輸入框清空了沒",
-    find: "        setTimeout(confirm, 100);\n      };",
-    replace: "      };",
+    find: "        if (beats <= 5 || (current === mine && phase === \"turn\")) setTimeout(confirm, 100);\n",
+    replace: "",
   },
   {
     name: "Enter 後沒有立刻看輸入框（收下後馬上切走，同一句又放回）",
@@ -581,8 +581,8 @@ const MUTATIONS = [
   },
   {
     name: "焦點留在被蓋住的平台輸入框（接著寫的字打進看不見的地方）",
-    find: "        overlay.querySelector(\"#rd-pen\").focus();\n      }\n    }, 0);",
-    replace: "      }\n    }, 0);",
+    find: "        (overlay.querySelector(\"#rd-cover\") || overlay.querySelector(\"#rd-pen\")).focus();\n",
+    replace: "",
   },
   {
     name: "日記闔上時也搶焦點（平台上打不了字）",
@@ -655,9 +655,9 @@ const MUTATIONS = [
     replace: "",
   },
   {
-    name: "本回合結束後仍盯著那一句",
-    find: "if (unsent !== mine && (current !== mine || phase !== \"turn\")) return;",
-    replace: "if (unsent !== mine && current !== mine) return;",
+    name: "闔上日記後一直輪詢平台收下了沒（按送出鍵的）",
+    find: "if (current !== mine || phase !== \"turn\") return; // 回合結束",
+    replace: "if (unsent !== mine && (current !== mine || phase !== \"turn\")) return; // 回合結束",
   },
   {
     name: "不到 3 秒就回完，收尾前不看有沒有收下（字不見）",
@@ -730,28 +730,28 @@ const MUTATIONS = [
     replace: "        // 還是",
   },
   {
-    name: "整句都是符號時，別的符號也當成同一句",
-    find: "return inBox === squash(text) || (!!tidied && [tidied, words(text)].includes(words(inBox)));",
-    replace: "return inBox === squash(text) || [tidied, words(text)].includes(words(inBox));",
+    name: "只差符號的也當成同一句（送出別的草稿，或把已送出的字又放回）",
+    find: "const plain = (s) => squash(s)",
+    replace: "const plain = (s) => (s.replace(/[^\\p{L}\\p{N}]/gu, \"\") || s)",
   },
   {
     name: "清單記號不剝掉（整理過格式的同一句認不出來）",
-    find: "      .replace(/^[\\s>]*(\\d+[.)]|[-*+]|#{1,6})\\s+(\\[x\\]\\s)?/gim, \"\")",
+    find: "    [/^\\s*(?:>+\\s+)*(?:(?:\\d+[.)]|[-*+]|#{1,6})\\s+)?(?:\\[[ x]\\]\\s+)?/gim, \"\"], // 引言、清單、標題、待辦\n",
     replace: "",
   },
   {
-    name: "記號不剝掉（整理過格式的同一句認不出來）",
-    find: "s.replace(/[^\\p{L}\\p{N}]/gu, \"\")",
-    replace: "s.replace(/\\s+/g, \"\")",
+    name: "粗體、程式碼等成對的記號不剝掉（整理過格式的同一句認不出來）",
+    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)(?=\\S)(.+?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼\n",
+    replace: "",
   },
   {
     name: "程式碼圍欄不剝掉（整理過格式的同一句認不出來）",
-    find: "      .replace(/^\\s*```.*$/gm, \"\")\n",
+    find: "    [/^\\s*```.*$/gm, \"\"], // 程式碼圍欄\n",
     replace: "",
   },
   {
     name: "連結網址不剝掉（整理過格式的同一句認不出來）",
-    find: "      .replace(/\\[([^\\]\\n]*)\\]\\([^)\\s]*\\)/g, \"$1\")\n",
+    find: "    [/\\[([^\\]\\n]*)\\]\\([^)\\s]*\\)/g, \"$1\"], // 連結\n",
     replace: "",
   },
   {
@@ -795,7 +795,7 @@ const MUTATIONS = [
     replace: "",
   },
   {
-    name: "Enter 後看輸入框前沒先檢查網址",
+    name: "Enter 後看輸入框前沒先檢查網址（切走又馬上切回，丟字）",
     find: "        checkUrl();\n        if (unsent !== mine) return;\n",
     replace: "        if (unsent !== mine) return;\n",
   },
@@ -1053,6 +1053,76 @@ const MUTATIONS = [
     name: "cleanText 不再正規化 NBSP（人設前綴比對失效、隱藏指令外洩）",
     find: "(clone.innerText || \"\").replace(/\\u00A0/g, \" \")",
     replace: "(clone.innerText || \"\")",
+  },
+  {
+    name: "等到逾時仍把排隊的字送出去（送進上一個對話）",
+    find: "      if (isStale || (inConvo && !nodes.length)) unqueue();\n",
+    replace: "",
+  },
+  {
+    name: "載入失敗時仍把排隊的字送出去（舊訊息已消失、輸入框還是上一個對話的）",
+    find: "if (isStale || (inConvo && !nodes.length)) unqueue();",
+    replace: "if (isStale) unqueue();",
+  },
+  {
+    name: "書封還蓋著就把焦點給日記輸入框（按 Enter 送出看不見的草稿）",
+    find: "(overlay.querySelector(\"#rd-cover\") || overlay.querySelector(\"#rd-pen\")).focus();",
+    replace: "overlay.querySelector(\"#rd-pen\").focus();",
+  },
+  {
+    name: "書封還蓋著也能送出（看不見的草稿）",
+    find: "    if (overlay.querySelector(\"#rd-cover\")) return; // 書封還蓋著（例如",
+    replace: "    // 書封還蓋著（例如",
+  },
+  {
+    name: "分隔線不剝掉（整理過格式的同一句認不出來）",
+    find: "    [/^\\s*([-*_])\\1{2,}\\s*$/gm, \"\"], // 分隔線\n",
+    replace: "",
+  },
+  {
+    name: "字中間的星號也當成粗體記號（2*3 當成 23）",
+    find: "    [/(?<![a-z0-9])(",
+    replace: "    [/\\*(?=\\d)/g, \"\"],\n    [/(?<![a-z0-9])(",
+  },
+  {
+    name: "排版符號不換回原本的寫法（箭頭、引號整理過就認不出來）",
+    find: ".replace(/[→←⇒…—×≠±“”‘’«»]/g, (c) => TYPOGRAPHY[c]);",
+    replace: ";",
+  },
+  {
+    name: "只認全部整理過的樣子（只整理一部分就認不出來）",
+    find: "all.concat(all.map((s) => s.replace(find, to)))",
+    replace: "all.map((s) => s.replace(find, to))",
+  },
+  {
+    name: "空的輸入框也算同一句（只有格式記號的字被清空時丟字）",
+    find: "    if (!inBox) return false;\n",
+    replace: "",
+  },
+  {
+    name: "闔上日記後不再看平台收下了沒（已送出的字又放回）",
+    find: "      if (unsent && unsent.look) unsent.look(); // 闔上日記後只剩這裡還會看平台收下了沒\n",
+    replace: "",
+  },
+  {
+    name: "闔上日記後一直輪詢平台收下了沒（按 Enter 的）",
+    find: "if (beats <= 5 || (current === mine && phase === \"turn\"))",
+    replace: "if (true)",
+  },
+  {
+    name: "Enter 後 0.6 秒內闔上就不再數時間（平台換上新內容清空輸入框，丟字）",
+    find: "if (beats <= 5 || (current === mine && phase === \"turn\"))",
+    replace: "if (current === mine && phase === \"turn\")",
+  },
+  {
+    name: "回合結束後還抓著那個對話的節點",
+    find: "    current = null; // 回合結束，不再抓著這個對話的節點\n",
+    replace: "",
+  },
+  {
+    name: "闔上日記後還抓著那個對話的節點",
+    find: "    phase = \"idle\";\n    current = null;\n",
+    replace: "    phase = \"idle\";\n",
   },
 ];
 
