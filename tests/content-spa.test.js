@@ -2010,9 +2010,9 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
   it("Enter 送出後 0.7 秒才清空輸入框，畫面上的訊息又和原文不同：仍認得已送出", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
     p.h.clock.tick(1000);
-    p.h.type("1. 牛奶");
-    p.editor().addEventListener("keydown", () => {
-      p.h.win.setTimeout(() => { p.editor().textContent = ""; p.h.page.addUserMsg("牛奶"); p.reply("一 答"); }, 700);
+    p.h.type("牛奶 :)");
+    p.editor().addEventListener("keydown", () => { // 換成表情符號，不在認得的格式整理裡
+      p.h.win.setTimeout(() => { p.editor().textContent = ""; p.h.page.addUserMsg("牛奶 🙂"); p.reply("一 答"); }, 700);
     });
     p.h.clock.tick(45000);
     assert.strictEqual(p.h.pen().value, "");
@@ -2847,6 +2847,88 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  it("等到逾時那一刻正在選字：不得改寫輸入框，選完才把排隊的字放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: { ...A, "/chat/b": ["b 問", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.go("/chat/b", 21000);
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    const composition = (type) => p.h.pen().dispatchEvent(new p.h.win.CompositionEvent(type, { bubbles: true }));
+    composition("compositionstart");
+    p.h.pen().value = "ㄋㄧˇ";
+    p.h.clock.tick(17000);
+    assert.strictEqual(p.h.pen().value, "ㄋㄧˇ");
+    p.h.pen().value = "你";
+    composition("compositionend");
+    p.h.clock.tick(1000);
+    assert.strictEqual(p.h.pen().value, "第一句\n你");
+    assert.deepEqual(p.sent, []);
+    p.h.cleanup();
+  });
+
+  for (const gap of [0, 100, 300, 600]) {
+    it(`新對話第一則按 Enter 送出後闔上，平台整理過格式才收下、${gap}ms 後轉址並換輸入框：已送出的字不得再出現`, () => {
+      const convs = {};
+      const p = livePlatform({ url: "/new", button: false, onEnter: "ignore", convs });
+      p.h.clock.tick(1000);
+      p.h.type("- 牛奶");
+      p.h.clock.tick(2000);
+      p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(3000);
+      const shown = p.editor().textContent.replace(/- 牛奶$/, "牛奶"); // 前面帶著人設
+      p.editor().textContent = "";
+      p.h.page.addUserMsg(shown);
+      convs["/chat/x"] = [shown];
+      p.h.clock.tick(gap);
+      p.go("/chat/x", 0);
+      p.h.clock.tick(2000);
+      p.h.click(p.h.reopenBtn());
+      p.h.clock.tick(3000);
+      assert.strictEqual(p.h.pen().value, "");
+      p.h.cleanup();
+    });
+  }
+
+  for (const wait of [0, 2000]) {
+    it(`新對話第一則按 Enter 沒被收下${wait ? "、闔上日記" : ""}，不經連結就換到別的對話：那裡的訊息不是這一句，文字放回輸入框`, () => {
+      const p = livePlatform({ url: "/new", button: false, onEnter: "ignore", convs: { "/chat/b": ["b 問", "b 答"] } });
+      p.h.clock.tick(1000);
+      p.h.type("第一句");
+      p.h.clock.tick(2000);
+      if (wait) p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(wait);
+      p.go("/chat/b", 0);
+      p.h.clock.tick(3000);
+      if (wait) p.h.click(p.h.reopenBtn());
+      p.h.clock.tick(3000);
+      assert.strictEqual(p.h.pen().value, "第一句");
+      p.h.cleanup();
+    });
+  }
+
+  // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
+  it("貼上很長的一行、有很多不成對的記號，平台又整理過格式：比對不得卡住分頁", () => {
+    const cost = (word) => {
+      const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
+      const text = word.repeat(8000).trim();
+      p.h.doc.execCommand = () => {
+        p.editor().textContent = "- " + text;
+        p.h.win.setTimeout(() => { p.editor().textContent = text; }, 20);
+        return true;
+      };
+      p.h.clock.tick(1000);
+      const before = process.cpuUsage();
+      p.h.type("- " + text);
+      p.h.clock.tick(700);
+      const { user, system } = process.cpuUsage(before);
+      p.h.cleanup();
+      return (user + system) / 1000;
+    };
+    const plain = cost(" aa"); // 先跑：暖機的時間不算在有記號的那次
+    const extra = Math.round(cost(" _a") - plain);
+    assert.ok(extra < 1500, `多用了 ${extra}ms`);
+  });
+
   it("無痕對話聊過後平台多加了參數：最多等一次，之後闔上再翻開馬上能送", () => {
     const p = livePlatform({ url: "/new?incognito" });
     p.h.clock.tick(1000);
@@ -3238,7 +3320,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     h.cleanup();
   });
 
-  for (const [text, draft] of [["1+2", "1-2"], ["a<b", "a>b"], ["-5 度", "5 度"], ["2*3", "23"], ["可以？", "可以！"]]) {
+  for (const [text, draft] of [["1+2", "1-2"], ["a<b", "a>b"], ["-5 度", "5 度"], ["2*3", "23"], ["2*3*4", "234"], ["可以？", "可以！"]]) {
     it(`只差符號的舊草稿（寫「${text}」、草稿「${draft}」）：不得當成同一句`, () => {
       const convs = { ...A, "/chat/b": ["b 問", "b 答"] };
       let p = livePlatform({ url: "/chat/a", convs });
@@ -3320,12 +3402,12 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
   it("Enter 送出後馬上闔上日記，平台過幾秒才收下、畫面上的訊息又和原文不同：翻開後不得又冒出同一句", () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
     p.h.clock.tick(1000);
-    p.h.type("- 牛奶");
+    p.h.type("牛奶 :)");
     p.h.clock.tick(2000);
     p.h.click(p.h.doc.getElementById("rd-close"));
     p.h.clock.tick(3000);
     p.editor().textContent = "";
-    p.h.page.addUserMsg("牛奶");
+    p.h.page.addUserMsg("牛奶 🙂"); // 換成表情符號，不在認得的格式整理裡
     p.h.clock.tick(1000);
     p.h.click(p.h.reopenBtn());
     p.h.clock.tick(3000);

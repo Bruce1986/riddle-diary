@@ -741,7 +741,7 @@ const MUTATIONS = [
   },
   {
     name: "粗體、程式碼等成對的記號不剝掉（整理過格式的同一句認不出來）",
-    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)(?=\\S)(.+?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼\n",
+    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)(?=\\S)(.{1,200}?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼。限長：找不到收尾時不會每次都掃完整行\n",
     replace: "",
   },
   {
@@ -1056,18 +1056,18 @@ const MUTATIONS = [
   },
   {
     name: "等到逾時仍把排隊的字送出去（送進上一個對話）",
-    find: "      if (hasLeftovers || (inConvo && !nodes.length)) unqueue();\n",
+    find: "      if (notReady) unqueue();\n",
     replace: "",
   },
   {
     name: "新對話頁只是還在生成，等到逾時也把排隊的字退回輸入框",
-    find: "if (hasLeftovers || (inConvo && !nodes.length)) unqueue();",
-    replace: "if (isStale || (inConvo && !nodes.length)) unqueue();",
+    find: "const notReady = hasLeftovers || (inConvo && !nodes.length);",
+    replace: "const notReady = isStale || (inConvo && !nodes.length);",
   },
   {
     name: "載入失敗時仍把排隊的字送出去（舊訊息已消失、輸入框還是上一個對話的）",
-    find: "if (hasLeftovers || (inConvo && !nodes.length)) unqueue();",
-    replace: "if (hasLeftovers) unqueue();",
+    find: "const notReady = hasLeftovers || (inConvo && !nodes.length);",
+    replace: "const notReady = hasLeftovers;",
   },
   {
     name: "書封還蓋著就把焦點給日記輸入框（按 Enter 送出看不見的草稿）",
@@ -1088,6 +1088,38 @@ const MUTATIONS = [
     name: "字中間的星號也當成粗體記號（2*3 當成 23）",
     find: "    [/(?<![a-z0-9])(",
     replace: "    [/\\*(?=\\d)/g, \"\"],\n    [/(?<![a-z0-9])(",
+  },
+  {
+    name: "成對記號不看兩側是不是字母數字（2*3*4 當成 234）",
+    edits: [
+      { find: "    [/(?<![a-z0-9])(", replace: "    [/(" },
+      { find: "\\1(?![a-z0-9])/gi", replace: "\\1/gi" },
+    ],
+  },
+  {
+    name: "成對記號的內文不限長（很長的一行讓分頁卡住）",
+    find: "(.{1,200}?)",
+    replace: "(.+?)",
+  },
+  {
+    name: "頁面上的訊息整理過格式就認不出來（闔上再翻開，已送出的字又出現）",
+    find: " || sameText(squash(stripPersonaPrefix(shown)), mine.text);",
+    replace: ";",
+  },
+  {
+    name: "頁面上只要多出訊息就當成送出了（換到別的對話時丟字）",
+    find: "sameText(squash(stripPersonaPrefix(shown)), mine.text)",
+    replace: "!!shown",
+  },
+  {
+    name: "比對頁面上的訊息時沒去掉人設（第一則已送出的字又出現）",
+    find: "sameText(squash(stripPersonaPrefix(shown)), mine.text)",
+    replace: "sameText(squash(shown), mine.text)",
+  },
+  {
+    name: "等到逾時就改寫輸入框，不等使用者選完字",
+    find: "      if (notReady && queued.length && composing) return; // 改寫輸入框會打斷使用者正在選的字：等選完\n",
+    replace: "",
   },
   {
     name: "排版符號不換回原本的寫法（箭頭、引號整理過就認不出來）",

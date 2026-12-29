@@ -147,7 +147,7 @@
   // 只增不減，每次 resetState（換頁、闔上、停用）加一：讓非同步的後續步驟認得「自己那一回合已經不算數」，
   // 不再收尾、不送排隊的訊息。已經寫進平台輸入框的那一則不看它（闔上日記時仍要送出），看 unsent。
   let resetSeq = 0;
-  let recentMove = null; // 有值＝從空白頁來到新對話頁還不到 15 秒，看不出平台換上新頁的輸入框了沒（見 confirm）
+  let recentMove = null; // 有值＝從空白頁來到新對話頁還不到 15 秒，看不出平台換上新頁的輸入框了沒（見 sendToClaude 的 mine.look）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -460,7 +460,7 @@
     [/^\s*([-*_])\1{2,}\s*$/gm, ""], // 分隔線
     [/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1"], // 連結
     [/^\s*(?:>+\s+)*(?:(?:\d+[.)]|[-*+]|#{1,6})\s+)?(?:\[[ x]\]\s+)?/gim, ""], // 引言、清單、標題、待辦
-    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)(?=\S)(.+?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼
+    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)(?=\S)(.{1,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼。限長：找不到收尾時不會每次都掃完整行
   ];
   // 會換成排版符號的，一律換回原本的寫法再比
   const TYPOGRAPHY = {
@@ -473,13 +473,17 @@
   function sameText(inBox, text) {
     if (!inBox) return false;
     const plain = (s) => squash(s).replace(/[→←⇒…—×≠±“”‘’«»]/g, (c) => TYPOGRAPHY[c]);
-    const forms = TIDY_RULES.reduce((all, [find, to]) => all.concat(all.map((s) => s.replace(find, to))), [text]);
+    // 去掉重複的：大多數規則改不到任何字，不去重的話，很長的一行會讓分頁卡住
+    const forms = TIDY_RULES.reduce((all, [find, to]) => [...new Set(all.concat(all.map((s) => s.replace(find, to))))], [text]);
     return forms.some((form) => plain(form) === plain(inBox));
   }
 
-  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了
+  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了。平台顯示時也可能整理過格式
   function appearedOnPage(mine) {
-    return mine.entered && newUserMessages(mine).some((node) => squash(cleanText(node)).endsWith(squash(mine.full)));
+    return mine.entered && newUserMessages(mine).some((node) => {
+      const shown = cleanText(node);
+      return squash(shown).endsWith(squash(mine.full)) || sameText(squash(stripPersonaPrefix(shown)), mine.text);
+    });
   }
 
   function newUserMessages({ before }) {
@@ -914,11 +918,13 @@
       const isStale = hasLeftovers || (!inConvo && !!document.querySelector(SELECTORS.stopBtn));
       if (isStale && tries < MAX_TRIES) return;
       if (inConvo && !nodes.length && tries <= MAX_TRIES) return;
-      clearInterval(introPoll);
-      introPoll = null;
       // 等到逾時，畫面上還有別頁的訊息、或什麼都沒有：眼前的輸入框可能還是上一個對話的。
       // 排隊的字還給使用者，不替使用者送。只是還在生成就照送，這裡都是這一頁自己的
-      if (hasLeftovers || (inConvo && !nodes.length)) unqueue();
+      const notReady = hasLeftovers || (inConvo && !nodes.length);
+      if (notReady && queued.length && composing) return; // 改寫輸入框會打斷使用者正在選的字：等選完
+      clearInterval(introPoll);
+      introPoll = null;
+      if (notReady) unqueue();
       if (inConvo && nodes.length) {
         renderExisting(nodes);
         if (pen) pen.focus();
