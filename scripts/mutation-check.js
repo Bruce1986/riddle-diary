@@ -321,8 +321,8 @@ const MUTATIONS = [
   },
   {
     name: "staleness 檢查失效（換對話鋪錯內容）",
-    find: "      const isStale = nodes.some(isLeftoverNode) ||",
-    replace: "      const isStale = false;",
+    find: "      const hasLeftovers = nodes.some(isLeftoverNode);",
+    replace: "      const hasLeftovers = false;",
   },
   {
     name: "載入輪詢砍半（慢網路提早收攤）",
@@ -1056,13 +1056,18 @@ const MUTATIONS = [
   },
   {
     name: "等到逾時仍把排隊的字送出去（送進上一個對話）",
-    find: "      if (isStale || (inConvo && !nodes.length)) unqueue();\n",
+    find: "      if (hasLeftovers || (inConvo && !nodes.length)) unqueue();\n",
     replace: "",
   },
   {
+    name: "新對話頁只是還在生成，等到逾時也把排隊的字退回輸入框",
+    find: "if (hasLeftovers || (inConvo && !nodes.length)) unqueue();",
+    replace: "if (isStale || (inConvo && !nodes.length)) unqueue();",
+  },
+  {
     name: "載入失敗時仍把排隊的字送出去（舊訊息已消失、輸入框還是上一個對話的）",
-    find: "if (isStale || (inConvo && !nodes.length)) unqueue();",
-    replace: "if (isStale) unqueue();",
+    find: "if (hasLeftovers || (inConvo && !nodes.length)) unqueue();",
+    replace: "if (hasLeftovers) unqueue();",
   },
   {
     name: "書封還蓋著就把焦點給日記輸入框（按 Enter 送出看不見的草稿）",

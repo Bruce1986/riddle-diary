@@ -910,13 +910,15 @@
       // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
       // 若當前任一節點仍是別的對話留下來的，代表 DOM 尚未換新，繼續等（逾時才放行）。
       // 新對話頁上還在生成（剛送出第一則就闔上再翻開）也要等，這時按不到送出鍵。
-      const isStale = nodes.some(isLeftoverNode) || (!inConvo && !!document.querySelector(SELECTORS.stopBtn));
+      const hasLeftovers = nodes.some(isLeftoverNode);
+      const isStale = hasLeftovers || (!inConvo && !!document.querySelector(SELECTORS.stopBtn));
       if (isStale && tries < MAX_TRIES) return;
       if (inConvo && !nodes.length && tries <= MAX_TRIES) return;
       clearInterval(introPoll);
       introPoll = null;
-      // 等到逾時：眼前的輸入框可能還是上一個對話的。排隊的字還給使用者，不替使用者送
-      if (isStale || (inConvo && !nodes.length)) unqueue();
+      // 等到逾時，畫面上還有別頁的訊息、或什麼都沒有：眼前的輸入框可能還是上一個對話的。
+      // 排隊的字還給使用者，不替使用者送。只是還在生成就照送，這裡都是這一頁自己的
+      if (hasLeftovers || (inConvo && !nodes.length)) unqueue();
       if (inConvo && nodes.length) {
         renderExisting(nodes);
         if (pen) pen.focus();

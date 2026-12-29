@@ -2807,6 +2807,46 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
+  // 畫面上都是這一頁自己的訊息，只是上一則還沒生成完：不會送錯對話，等到逾時也照送
+  it("新對話頁第一則生成超過 15 秒、中途闔上再翻回寫下一句：照樣送出，不得退回輸入框", () => {
+    const p = livePlatform({ url: "/new?incognito" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    const stop = p.h.page.addStopBtn();
+    stop.setAttribute("data-testid", "stop-button");
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(500);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(1000);
+    p.h.type("第二句");
+    p.h.clock.tick(5000);
+    assert.deepEqual(p.sent.map((s) => s[1]), ["第一句"], "還沒逾時就先等");
+    p.h.clock.tick(13000);
+    assert.deepEqual(p.sent.map((s) => s[1]), ["第一句", "第二句"]);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("無痕對話聊過後平台多加了參數、馬上寫下一句：分不出換頁了沒，逾時放回輸入框，再按一次就送", () => {
+    const p = livePlatform({ url: "/new?incognito" });
+    p.h.clock.tick(1000);
+    p.h.type("第一句");
+    p.h.clock.tick(1000);
+    p.reply("第一則回答");
+    p.h.clock.tick(5000);
+    p.h.nav("/new?incognito&model=x");
+    p.h.clock.tick(1000);
+    p.h.type("第二句");
+    p.h.clock.tick(17000);
+    assert.deepEqual(p.sent.map((s) => s[1]), ["第一句"]);
+    assert.strictEqual(p.h.pen().value, "第二句");
+    p.h.type("第二句");
+    p.h.clock.tick(1000);
+    assert.deepEqual(p.sent.map((s) => s[1]), ["第一句", "第二句"]);
+    p.h.cleanup();
+  });
+
   it("無痕對話聊過後平台多加了參數：最多等一次，之後闔上再翻開馬上能送", () => {
     const p = livePlatform({ url: "/new?incognito" });
     p.h.clock.tick(1000);
