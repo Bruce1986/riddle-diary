@@ -1252,9 +1252,12 @@
     if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
-    // convo：寫在哪個既有對話。換過頁的，網址監看不一定看得到（擴充失效、馬上重新整理），歸還前要自己比
-    const convo = inExistingConvo && !isPendingConversationPath(location.pathname) ? location.pathname : null;
-    current = unsent = { text, full: toSend, convo, persona: withPersona, before: new Set(document.querySelectorAll(SELECTORS.userMsg)), entered: false };
+    const before = new Set(document.querySelectorAll(SELECTORS.userMsg));
+    // convo：寫在哪個對話。換過頁的，網址監看不一定看得到（擴充失效、馬上重新整理），歸還前要自己比。
+    // 專案、GPT 裡的對話從網址認不出來，看有沒有訊息。之後還會轉址的（新對話頁、暫時路徑）不記
+    const settled = !isNewPage(location.pathname) && !isPendingConversationPath(location.pathname);
+    const convo = settled && (inExistingConvo || before.size) ? location.pathname : null;
+    current = unsent = { text, full: toSend, convo, persona: withPersona, before, entered: false };
     if (sendToClaude(toSend)) {
       // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
       if (withPersona) personaSent = true;

@@ -1208,8 +1208,23 @@ const MUTATIONS = [
   },
   {
     name: "暫時路徑也當成既有對話（轉址後認不出已送出的字，又放回）",
-    find: "inExistingConvo && !isPendingConversationPath(location.pathname) ? location.pathname : null",
-    replace: "inExistingConvo ? location.pathname : null",
+    find: "const settled = !isNewPage(location.pathname) && !isPendingConversationPath(location.pathname);",
+    replace: "const settled = !isNewPage(location.pathname);",
+  },
+  {
+    name: "新對話頁也記成對話（畫面上還有上一頁的訊息時，轉址後認不出已送出的字，又放回）",
+    find: "const settled = !isNewPage(location.pathname) && !isPendingConversationPath(location.pathname);",
+    replace: "const settled = !isPendingConversationPath(location.pathname);",
+  },
+  {
+    name: "專案、GPT 裡的對話沒記下寫在哪裡（換頁後只差格式的一句當成已送出，丟字）",
+    find: "settled && (inExistingConvo || before.size) ?",
+    replace: "settled && inExistingConvo ?",
+  },
+  {
+    name: "GPT、專案頁的第一則也記成對話（轉址後認不出已送出的字，又放回）",
+    find: "settled && (inExistingConvo || before.size) ?",
+    replace: "settled ?",
   },
   {
     name: "行內程式碼的記號沒列進格式整理",

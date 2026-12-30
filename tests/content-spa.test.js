@@ -3011,6 +3011,60 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  for (const [how, move] of Object.entries(missedMoves).concat([["不經連結換過去", (p) => { p.go("/chat/b", 0); p.h.clock.tick(60000); return p.h.pen().value; }]])) {
+    it(`ChatGPT 專案裡的對話按 Enter 沒被收下，${how}，那裡剛好有只差格式的一句：文字放回`, () => {
+      const inProject = "/g/g-p-1/c/" + "a".repeat(24);
+      const other = "/c/" + "b".repeat(24);
+      const p = livePlatform({ url: inProject, chatgpt: true, button: false, onEnter: "ignore", convs: { [inProject]: ["a 問", "a 答"], [other]: ["牛奶", "b 答"] } });
+      p.h.clock.tick(1000);
+      p.h.chrome.fire({ rd_persona: { newValue: false } });
+      p.h.type("- 牛奶");
+      p.h.clock.tick(2000);
+      const { go } = p;
+      p.go = (_path, delay) => go(other, delay);
+      assert.strictEqual(move(p, 0), "- 牛奶");
+      p.h.cleanup();
+    });
+  }
+
+  it("ChatGPT 的 GPT 頁第一則按 Enter 送出後闔上，轉址後平台才顯示整理過格式的那句：已送出的字不得再出現", () => {
+    const p = livePlatform({ url: "/g/g-1", chatgpt: true, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.chrome.fire({ rd_persona: { newValue: false } });
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(1000);
+    p.h.nav("/c/" + "b".repeat(24));
+    p.editor().remove();
+    p.h.page.addEditor().id = "prompt-textarea";
+    p.h.page.addUserMsg("牛奶").setAttribute("data-message-author-role", "user");
+    p.h.clock.tick(3000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("新對話聊過第一則、還沒轉址時按 Enter 送出第二則後闔上，轉址後平台才顯示整理過格式的那句：已送出的字不得再出現", () => {
+    const p = livePlatform({ url: "/new", button: false, onEnter: "ignore", convs: { "/new": ["a 問", "a 答"] } });
+    p.h.clock.tick(1000);
+    p.h.chrome.fire({ rd_persona: { newValue: false } });
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(1000);
+    p.h.nav("/chat/b");
+    p.editor().remove();
+    p.h.page.addEditor();
+    p.h.page.addUserMsg("牛奶");
+    p.h.clock.tick(3000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
   it("在 ChatGPT 暫時路徑按 Enter 送出後闔上，轉址後平台才顯示整理過格式的那句：已送出的字不得再出現", () => {
     const p = livePlatform({ url: "/c/local-chatgpt%3A11111111-2222-3333-4444-555555555555", chatgpt: true, button: false, onEnter: "ignore" });
     p.h.clock.tick(1000);
