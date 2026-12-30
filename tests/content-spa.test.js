@@ -2934,6 +2934,60 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     p.h.cleanup();
   });
 
+  for (const [text, there] of [["[報告](https://example.org)", "報告"], ["- 牛奶", "牛奶"]]) {
+    for (const closed of [false, true]) {
+      it(`既有對話按 Enter 沒被收下（寫「${text}」${closed ? "、闔上日記" : ""}），切到剛好有「${there}」的對話：文字放回輸入框`, () => {
+        for (let at = 0; at < 700; at += 100) {
+          const p = livePlatform({ url: "/chat/a", button: false, onEnter: "ignore", convs: { ...A, "/chat/b": [there, "b 答"] } });
+          p.h.clock.tick(1000);
+          p.h.type(text);
+          p.h.clock.tick(2000);
+          if (closed) p.h.click(p.h.doc.getElementById("rd-close"));
+          p.h.clock.tick(at);
+          p.go("/chat/b", 0);
+          p.h.clock.tick(3000);
+          if (closed) p.h.click(p.h.reopenBtn());
+          p.h.clock.tick(3000);
+          assert.deepEqual(p.sent, []);
+          assert.strictEqual(p.h.pen().value, text, `${at}ms`);
+          p.h.cleanup();
+        }
+      });
+    }
+  }
+
+  it("Enter 沒被收下，平台過了半秒多才清空輸入框、沒有新訊息：不論網址監看剛好輪到什麼時候，文字都放回輸入框", () => {
+    for (let at = 0; at < 700; at += 50) {
+      const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+      p.h.clock.tick(1000 + at);
+      p.editor().addEventListener("keydown", () => p.h.win.setTimeout(() => { p.editor().textContent = ""; }, 510), { once: true });
+      p.h.type("第一句");
+      p.h.clock.tick(45000);
+      assert.strictEqual(p.h.pen().value, "第一句", `${at}ms`);
+      p.h.cleanup();
+    }
+  });
+
+  for (const [how, options] of [["按了送出鍵平台卻沒收", {}], ["Enter 沒被收下", { button: false }]]) {
+    it(`${how}、闔上日記後在平台上自己送出，馬上重新整理：已送出的字不得再出現`, () => {
+      const p = livePlatform({ url: "/chat/a", convs: A, ...options });
+      p.h.clock.tick(1000);
+      p.blocked = true;
+      p.h.type("第一句");
+      p.h.clock.tick(5000);
+      p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(100);
+      p.blocked = false;
+      if (options.button === false) p.editor().dispatchEvent(new p.h.win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      else p.h.click(p.h.doc.querySelector('[data-testid="send-button"]'));
+      p.h.clock.tick(300);
+      p.h.win.dispatchEvent(new p.h.win.Event("pagehide"));
+      assert.deepEqual(p.sent, [["/chat/a", "第一句"]]);
+      assert.strictEqual(p.h.win.sessionStorage.getItem("rd_pen"), null);
+      p.h.cleanup();
+    });
+  }
+
   // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（比較不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
   it("貼上很長的一行、有很多不成對的記號，平台又整理過格式：比對不得卡住分頁", () => {
     const cost = (word) => {
@@ -3348,7 +3402,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     h.cleanup();
   });
 
-  for (const [text, draft] of [["1+2", "1-2"], ["a<b", "a>b"], ["-5 度", "5 度"], ["2*3", "23"], ["2*3*4", "234"], ["可以？", "可以！"]]) {
+  for (const [text, draft] of [["1+2", "1-2"], ["a<b", "a>b"], ["-5 度", "5 度"], ["2*3", "23"], ["2*3*4", "234"], ["可以？", "可以！"], ["***", "*"], ["___", "_"], ["*_*", "_"]]) {
     it(`只差符號的舊草稿（寫「${text}」、草稿「${draft}」）：不得當成同一句`, () => {
       const convs = { ...A, "/chat/b": ["b 問", "b 答"] };
       let p = livePlatform({ url: "/chat/a", convs });

@@ -410,8 +410,8 @@
   }
 
   // 切到別的對話、或離開對話頁：還沒送出的都不送了，連已經寫進平台輸入框、還沒按到送出鍵的那一則
-  function leave() {
-    takeBackUnsent();
+  function leave(moved) {
+    takeBackUnsent(moved);
     unqueue();
   }
 
@@ -419,6 +419,7 @@
   // 搬進 sessionStorage，同一個分頁下次打開日記時放回輸入框
   window.addEventListener("pagehide", () => {
     if (!overlay || !overlay.isConnected) return;
+    if (unsent && unsent.look) unsent.look(); // 上次網址監看之後平台才收下的（例如闔上日記後，使用者自己在平台按了送出）
     leave();
     const pen = overlay.querySelector("#rd-pen");
     if (pen.value) sessionStorage.setItem("rd_pen", pen.value);
@@ -439,11 +440,11 @@
     window.location.href = path;
   }
 
-  // 回傳有沒有收回
-  function takeBackUnsent() {
+  // 回傳有沒有收回。moved：已經切到別的對話了
+  function takeBackUnsent(moved) {
     const mine = unsent;
     unsent = null;
-    if (!mine || appearedOnPage(mine)) return false;
+    if (!mine || appearedOnPage(mine, moved)) return false;
     current = null; // 已經還了，別再盯（整頁離開後可能按上一頁還原，本回合還在）
     queued.unshift(mine.text);
     if (mine.persona) personaSent = false; // 人設也沒送出去
@@ -460,7 +461,7 @@
     [/^\s*([-*_])\1{2,}\s*$/gm, ""], // 分隔線
     [/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1"], // 連結
     [/^\s*(?:>+\s+)*(?:(?:\d+[.)]|[-*+]|#{1,6})\s+)?(?:\[[ x]\]\s+)?/gim, ""], // 引言、清單、標題、待辦
-    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)(?=\S)(.{1,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼。限長：找不到收尾時不會每次都掃完整行
+    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)([*_~`]{0,3}[^\s*_~`].{0,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行
   ];
   // 會換成排版符號的，一律換回原本的寫法再比
   const TYPOGRAPHY = {
@@ -478,11 +479,13 @@
     return forms.some((form) => plain(form) === plain(inBox));
   }
 
-  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了。平台顯示時也可能整理過格式
-  function appearedOnPage(mine) {
+  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了。平台顯示時也可能整理過格式；
+  // 已經切到別的對話的不能這樣比，那裡的訊息可能剛好只差格式
+  function appearedOnPage(mine, moved) {
     return mine.entered && newUserMessages(mine).some((node) => {
       const shown = cleanText(node);
       if (squash(shown).endsWith(squash(mine.full))) return true;
+      if (moved) return false;
       const written = stripPersonaPrefix(shown);
       // 帶著人設送的，頁面上的也要有：沒有的是別的對話裡剛好一樣的一句
       return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);
@@ -657,7 +660,7 @@
     // 新對話頁之間只要參數不同就算切走：無痕／臨時對話整段都停在新對話頁，只差參數
     const newToNew = isNewPage(oldPath) && isNewPage(location.pathname);
     const samePlace = newToNew ? location.search === oldSearch : location.pathname === oldPath;
-    if (!samePlace && !becameConvo) leave();
+    if (!samePlace && !becameConvo) leave(true);
     // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
     // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
     if (!overlay) {
@@ -1385,17 +1388,17 @@
         if (location.href !== lastUrl) return; // 擴充失效、認不出換頁：眼前可能是別的對話，不拿它來判斷，之後還給使用者
         if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
         if (ed.isConnected && cleared()) {
-          const unsure = recentMove || beats > 5;
+          const unsure = recentMove || beats >= 5;
           if (!unsure || newUserMessages(mine).length) return sent();
         }
       };
       const confirm = () => {
-        beats++;
         checkUrl();
         if (unsent !== mine) return;
         mine.look();
-        // 闔上日記後交給網址監看（見 checkUrl），不必一直看；前 0.6 秒照看，beats 才數得對
-        if (beats <= 5 || (current === mine && phase === "turn")) setTimeout(confirm, 100);
+        beats++; // 看完第 5 次就滿 0.5 秒了：網址監看也會呼叫 look，接在後面的不能再算「很快清空」
+        // 闔上日記後交給網址監看（見 checkUrl），不必一直看；前 0.5 秒照看，beats 才數得對
+        if (beats < 5 || (current === mine && phase === "turn")) setTimeout(confirm, 100);
       };
       setTimeout(confirm, 100);
     };

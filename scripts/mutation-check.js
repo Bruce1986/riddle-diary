@@ -134,8 +134,8 @@ const MUTATIONS = [
   },
   {
     name: "從新對話頁點歷史面板切走不算切走（送出另一個對話的草稿）",
-    find: "if (!samePlace && !becameConvo) leave();",
-    replace: "if (!samePlace && !(wasNonConvo && intoConvo)) leave();",
+    find: "if (!samePlace && !becameConvo) leave(true);",
+    replace: "if (!samePlace && !(wasNonConvo && intoConvo)) leave(true);",
   },
   {
     name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
@@ -154,13 +154,13 @@ const MUTATIONS = [
   },
   {
     name: "不經面板換到別的對話不算切走（送出另一個對話的草稿）",
-    find: "if (!samePlace && !becameConvo) leave();",
-    replace: "if (!samePlace && (wasNonConvo || !intoConvo || pickedFromHistory) && !becameConvo) leave();",
+    find: "if (!samePlace && !becameConvo) leave(true);",
+    replace: "if (!samePlace && (wasNonConvo || !intoConvo || pickedFromHistory) && !becameConvo) leave(true);",
   },
   {
     name: "離開對話頁不算切走（按下那一頁的送出鍵）",
-    find: "if (!samePlace && !becameConvo) leave();",
-    replace: "if (!samePlace && !becameConvo && onOverlayPath()) leave();",
+    find: "if (!samePlace && !becameConvo) leave(true);",
+    replace: "if (!samePlace && !becameConvo && onOverlayPath()) leave(true);",
   },
   {
     name: "既有對話忙碌中換頁也當成首訊轉址（排隊訊息送進別的對話）",
@@ -346,13 +346,13 @@ const MUTATIONS = [
   },
   {
     name: "寫進平台輸入框、還沒按到送出鍵就切走，文字不還給使用者",
-    find: "    takeBackUnsent();\n    unqueue();\n",
+    find: "    takeBackUnsent(moved);\n    unqueue();\n",
     replace: "    unqueue();\n",
   },
   {
     name: "切走時排隊的訊息留在佇列（闔上期間換頁不會放回輸入框）",
-    find: "    takeBackUnsent();\n    unqueue();\n",
-    replace: "    takeBackUnsent();\n",
+    find: "    takeBackUnsent(moved);\n    unqueue();\n",
+    replace: "    takeBackUnsent(moved);\n",
   },
   {
     name: "人設沒送出去卻當成帶過了",
@@ -501,7 +501,7 @@ const MUTATIONS = [
   },
   {
     name: "Enter 送出後馬上換掉輸入框，同一句又放回",
-    find: "if (!mine || appearedOnPage(mine)) return false;",
+    find: "if (!mine || appearedOnPage(mine, moved)) return false;",
     replace: "if (!mine) return false;",
   },
   {
@@ -516,7 +516,7 @@ const MUTATIONS = [
   },
   {
     name: "Enter 後只看一次輸入框清空了沒",
-    find: "        if (beats <= 5 || (current === mine && phase === \"turn\")) setTimeout(confirm, 100);\n",
+    find: "        if (beats < 5 || (current === mine && phase === \"turn\")) setTimeout(confirm, 100);\n",
     replace: "",
   },
   {
@@ -531,7 +531,7 @@ const MUTATIONS = [
   },
   {
     name: "清空後一律要看到訊息才算送出（已送出的字又放回）",
-    find: "const unsure = recentMove || beats > 5;",
+    find: "const unsure = recentMove || beats >= 5;",
     replace: "const unsure = true;",
   },
   {
@@ -556,13 +556,13 @@ const MUTATIONS = [
   },
   {
     name: "過很久才清空也當成已送出（平台載入完才清空輸入框，丟字）",
-    find: "const unsure = recentMove || beats > 5;",
+    find: "const unsure = recentMove || beats >= 5;",
     replace: "const unsure = recentMove;",
   },
   {
     name: "剛來到新對話頁時馬上清空也當成已送出（換頁清空輸入框，丟字）",
-    find: "const unsure = recentMove || beats > 5;",
-    replace: "const unsure = beats > 5;",
+    find: "const unsure = recentMove || beats >= 5;",
+    replace: "const unsure = beats >= 5;",
   },
   {
     name: "翻開新的一頁前沒收回排隊的字（整頁重新載入，丟字）",
@@ -741,7 +741,7 @@ const MUTATIONS = [
   },
   {
     name: "粗體、程式碼等成對的記號不剝掉（整理過格式的同一句認不出來）",
-    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)(?=\\S)(.{1,200}?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼。限長：找不到收尾時不會每次都掃完整行\n",
+    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)([*_~`]{0,3}[^\\s*_~`].{0,200}?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行\n",
     replace: "",
   },
   {
@@ -1098,8 +1098,8 @@ const MUTATIONS = [
   },
   {
     name: "成對記號的內文不限長（很長的一行讓分頁卡住）",
-    find: "(.{1,200}?)",
-    replace: "(.+?)",
+    find: ".{0,200}?)",
+    replace: ".*?)",
   },
   {
     name: "頁面上的訊息整理過格式就認不出來（闔上再翻開，已送出的字又出現）",
@@ -1153,12 +1153,12 @@ const MUTATIONS = [
   },
   {
     name: "闔上日記後一直輪詢平台收下了沒（按 Enter 的）",
-    find: "if (beats <= 5 || (current === mine && phase === \"turn\"))",
+    find: "if (beats < 5 || (current === mine && phase === \"turn\"))",
     replace: "if (true)",
   },
   {
-    name: "Enter 後 0.6 秒內闔上就不再數時間（平台換上新內容清空輸入框，丟字）",
-    find: "if (beats <= 5 || (current === mine && phase === \"turn\"))",
+    name: "Enter 後 0.5 秒內闔上就不再數時間（平台換上新內容清空輸入框，丟字）",
+    find: "if (beats < 5 || (current === mine && phase === \"turn\"))",
     replace: "if (current === mine && phase === \"turn\")",
   },
   {
@@ -1170,6 +1170,31 @@ const MUTATIONS = [
     name: "闔上日記後還抓著那個對話的節點",
     find: "    phase = \"idle\";\n    current = null;\n",
     replace: "    phase = \"idle\";\n",
+  },
+  {
+    name: "切到別的對話，那裡只差格式的一句當成已送出（丟字）",
+    find: "      if (moved) return false;\n",
+    replace: "",
+  },
+  {
+    name: "切走時沒說已經換了對話（只差格式的一句當成已送出，丟字）",
+    find: "    takeBackUnsent(moved);\n",
+    replace: "    takeBackUnsent();\n",
+  },
+  {
+    name: "Enter 後第 5 次看完，網址監看還當成很快清空（丟字）",
+    find: "const unsure = recentMove || beats >= 5;",
+    replace: "const unsure = recentMove || beats > 5;",
+  },
+  {
+    name: "整頁離開前沒再看一次平台收下了沒（已送出的字又放回）",
+    find: "    if (unsent && unsent.look) unsent.look(); // 上次網址監看之後平台才收下的（例如闔上日記後，使用者自己在平台按了送出）\n",
+    replace: "",
+  },
+  {
+    name: "整串記號當成格式（寫「***」，送出舊草稿「*」）",
+    find: "([*_~`]{0,3}[^\\s*_~`].{0,200}?)",
+    replace: "(?=\\S)(.{1,200}?)",
   },
 ];
 
