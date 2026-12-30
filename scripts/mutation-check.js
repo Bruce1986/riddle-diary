@@ -7,7 +7,7 @@
 // 任何突變若測試仍全綠＝倖存（surviving mutant）＝該保護沒有測試把關，腳本以非零碼結束。
 //
 // 用法：npm run test:mutation（需 git 工作樹的 content.js 乾淨）
-// 全部跑一輪要半小時以上；CI 分份平行跑：node scripts/mutation-check.js 1/4（第 1 份，共 4 份）
+// 全部跑一輪要一小時以上；CI 分份平行跑：node scripts/mutation-check.js 1/4（第 1 份，共 4 份）
 // 還原保證：每隻突變跑完即 git checkout 還原；例外／SIGINT／SIGTERM 也會在收尾 handler 還原。
 // 前置：先跑一次未突變的基準測試，紅燈直接中止——否則套件本來就紅時每隻突變都「假 killed」。
 "use strict";

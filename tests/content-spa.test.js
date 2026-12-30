@@ -3127,10 +3127,10 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
   }
 
   // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（比較不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
-  for (const mark of [" _a", "`"]) it(`貼上很長的一行、有很多不成對的「${mark.trim()}」，平台又整理過格式：比對不得卡住分頁`, () => {
+  for (const [mark, count] of [[" _a", 8000], ["`", 16000]]) it(`貼上很長的一行、有很多不成對的「${mark.trim()}」，平台又整理過格式：比對不得卡住分頁`, () => {
     const cost = (word) => {
       const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
-      const text = word.repeat(8000).trim();
+      const text = word.repeat(count).trim();
       p.h.doc.execCommand = () => {
         p.editor().textContent = "- " + text;
         p.h.win.setTimeout(() => { p.editor().textContent = text; }, 20);
@@ -3144,7 +3144,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
       p.h.cleanup();
       return (user + system) / 1000;
     };
-    const plain = cost(" aa"); // 先跑：暖機的時間不算在有記號的那次
+    const plain = cost(mark.replace(/[_`]/, "a")); // 先跑：暖機的時間不算在有記號的那次
     const extra = Math.round(cost(mark) - plain);
     assert.ok(extra < 1500, `多用了 ${extra}ms`);
   });
