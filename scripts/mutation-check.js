@@ -740,8 +740,8 @@ const MUTATIONS = [
     replace: "",
   },
   {
-    name: "粗體、程式碼等成對的記號不剝掉（整理過格式的同一句認不出來）",
-    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~|`+)([*_~`]{0,3}[^\\s*_~`].{0,200}?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線、程式碼。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行\n",
+    name: "粗體等成對的記號不剝掉（整理過格式的同一句認不出來）",
+    find: "    [/(?<![a-z0-9])(\\*{1,3}|_{1,3}|~~)([*_~`]{0,3}[^\\s*_~`].{0,200}?)(?<=\\S)\\1(?![a-z0-9])/gi, \"$2\"], // 粗體、斜體、刪除線。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行\n",
     replace: "",
   },
   {
@@ -1173,7 +1173,7 @@ const MUTATIONS = [
   },
   {
     name: "切到別的對話，那裡只差格式的一句當成已送出（丟字）",
-    find: "      if (moved) return false;\n",
+    find: "      if (moved || (mine.convo && mine.convo !== location.pathname)) return false;\n",
     replace: "",
   },
   {
@@ -1195,6 +1195,36 @@ const MUTATIONS = [
     name: "整串記號當成格式（寫「***」，送出舊草稿「*」）",
     find: "([*_~`]{0,3}[^\\s*_~`].{0,200}?)",
     replace: "(?=\\S)(.{1,200}?)",
+  },
+  {
+    name: "網址監看沒看到的換頁，不自己比網址（擴充失效、馬上重新整理時丟字）",
+    find: "(moved || (mine.convo && mine.convo !== location.pathname))",
+    replace: "(moved)",
+  },
+  {
+    name: "從新對話頁點連結切走的，不算換了對話（只差格式的一句當成已送出，丟字）",
+    find: "(moved || (mine.convo && mine.convo !== location.pathname))",
+    replace: "(mine.convo && mine.convo !== location.pathname)",
+  },
+  {
+    name: "暫時路徑也當成既有對話（轉址後認不出已送出的字，又放回）",
+    find: "inExistingConvo && !isPendingConversationPath(location.pathname) ? location.pathname : null",
+    replace: "inExistingConvo ? location.pathname : null",
+  },
+  {
+    name: "行內程式碼的記號沒列進格式整理",
+    find: "    [/(?<![a-z0-9`])(`+)(?!`)(.{1,200}?)(?<!`)\\1(?![a-z0-9`])/gi, \"$2\"],",
+    replace: "   ",
+  },
+  {
+    name: "行內程式碼裡只有記號的（`*`）認不出來",
+    find: "(`+)(?!`)(.{1,200}?)",
+    replace: "(`+)(?!`)([*_~]{0,3}[^\\s*_~`].{0,200}?)",
+  },
+  {
+    name: "連續的反引號每個位置都試一次（很長的一行讓分頁卡住）",
+    find: "(?<![a-z0-9`])(`+)(?!`)(.{1,200}?)(?<!`)\\1(?![a-z0-9`])",
+    replace: "(?<![a-z0-9])(`+)([*_~`]{0,3}[^\\s*_~`].{0,200}?)(?<=\\S)\\1(?![a-z0-9])",
   },
 ];
 

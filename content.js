@@ -461,7 +461,8 @@
     [/^\s*([-*_])\1{2,}\s*$/gm, ""], // 分隔線
     [/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1"], // 連結
     [/^\s*(?:>+\s+)*(?:(?:\d+[.)]|[-*+]|#{1,6})\s+)?(?:\[[ x]\]\s+)?/gim, ""], // 引言、清單、標題、待辦
-    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~|`+)([*_~`]{0,3}[^\s*_~`].{0,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線、程式碼。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行
+    [/(?<![a-z0-9`])(`+)(?!`)(.{1,200}?)(?<!`)\1(?![a-z0-9`])/gi, "$2"], // 程式碼。裡面可以只有記號：`*`
+    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~)([*_~`]{0,3}[^\s*_~`].{0,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行
   ];
   // 會換成排版符號的，一律換回原本的寫法再比
   const TYPOGRAPHY = {
@@ -485,7 +486,7 @@
     return mine.entered && newUserMessages(mine).some((node) => {
       const shown = cleanText(node);
       if (squash(shown).endsWith(squash(mine.full))) return true;
-      if (moved) return false;
+      if (moved || (mine.convo && mine.convo !== location.pathname)) return false;
       const written = stripPersonaPrefix(shown);
       // 帶著人設送的，頁面上的也要有：沒有的是別的對話裡剛好一樣的一句
       return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);
@@ -1251,7 +1252,9 @@
     if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
-    current = unsent = { text, full: toSend, persona: withPersona, before: new Set(document.querySelectorAll(SELECTORS.userMsg)), entered: false };
+    // convo：寫在哪個既有對話。換過頁的，網址監看不一定看得到（擴充失效、馬上重新整理），歸還前要自己比
+    const convo = inExistingConvo && !isPendingConversationPath(location.pathname) ? location.pathname : null;
+    current = unsent = { text, full: toSend, convo, persona: withPersona, before: new Set(document.querySelectorAll(SELECTORS.userMsg)), entered: false };
     if (sendToClaude(toSend)) {
       // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
       if (withPersona) personaSent = true;

@@ -2906,16 +2906,16 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
-  it("既有對話按 Enter 送出後闔上，平台整理過格式才收下、隨即換掉輸入框：已送出的字不得再出現", () => {
+  for (const [text, tidied] of [["- 牛奶", "牛奶"], ["正則的 `*` 是什麼", "正則的 * 是什麼"]]) it(`既有對話按 Enter 送出「${text}」後闔上，平台整理過格式才收下、隨即換掉輸入框：已送出的字不得再出現`, () => {
     const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
     p.h.clock.tick(1000);
-    p.h.type("- 牛奶");
+    p.h.type(text);
     p.h.clock.tick(2000);
     p.h.click(p.h.doc.getElementById("rd-close"));
     p.h.clock.tick(3000);
     p.editor().remove();
     p.h.page.addEditor();
-    p.h.page.addUserMsg("牛奶");
+    p.h.page.addUserMsg(tidied);
     p.h.clock.tick(2000);
     p.h.click(p.h.reopenBtn());
     p.h.clock.tick(3000);
@@ -2956,6 +2956,89 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     }
   }
 
+  // 換頁還沒被網址監看看到，或擴充已失效、根本不再看
+  const missedMoves = {
+    "闔上日記、擴充失效後換過去再翻開": (p) => {
+      p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(1000);
+      p.h.win.chrome.runtime.id = undefined;
+      p.go("/chat/b", 0);
+      p.h.clock.tick(3000);
+      p.h.click(p.h.reopenBtn());
+      p.h.clock.tick(20000);
+      return p.h.pen().value;
+    },
+    "日記開著、擴充失效後換過去": (p) => {
+      p.h.win.chrome.runtime.id = undefined;
+      p.go("/chat/b", 0);
+      p.h.clock.tick(60000);
+      return p.h.pen().value;
+    },
+    "闔上日記、換過去馬上重新整理": (p, at) => {
+      p.h.click(p.h.doc.getElementById("rd-close"));
+      p.h.clock.tick(at);
+      p.go("/chat/b", 0);
+      p.h.clock.tick(50);
+      p.h.win.dispatchEvent(new p.h.win.Event("pagehide"));
+      return p.h.win.sessionStorage.getItem("rd_pen");
+    },
+  };
+  for (const [how, move] of Object.entries(missedMoves)) {
+    it(`既有對話按 Enter 沒被收下，${how}，那裡剛好有只差格式的一句：文字放回`, () => {
+      for (let at = 0; at < 700; at += 100) {
+        const p = livePlatform({ url: "/chat/a", button: false, onEnter: "ignore", convs: { ...A, "/chat/b": ["牛奶", "b 答"] } });
+        p.h.clock.tick(1000);
+        p.h.type("- 牛奶");
+        p.h.clock.tick(2000);
+        assert.strictEqual(move(p, at), "- 牛奶", `${at}ms`);
+        p.h.cleanup();
+      }
+    });
+  }
+
+  it("新對話第一則（沒有人設）按 Enter 沒被收下，點連結到剛好有只差格式的一句的對話：文字放回輸入框", () => {
+    const p = livePlatform({ url: "/new", button: false, onEnter: "ignore", convs: { "/chat/b": ["牛奶", "b 答"] } });
+    p.h.clock.tick(1000);
+    p.h.chrome.fire({ rd_persona: { newValue: false } });
+    const link = p.h.page.addHistoryLink("/chat/b", "乙");
+    link.addEventListener("click", (e) => e.preventDefault());
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(link);
+    p.go("/chat/b", 0);
+    p.h.clock.tick(6000);
+    assert.strictEqual(p.h.pen().value, "- 牛奶");
+    p.h.cleanup();
+  });
+
+  it("在 ChatGPT 暫時路徑按 Enter 送出後闔上，轉址後平台才顯示整理過格式的那句：已送出的字不得再出現", () => {
+    const p = livePlatform({ url: "/c/local-chatgpt%3A11111111-2222-3333-4444-555555555555", chatgpt: true, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.h.type("- 牛奶");
+    p.h.clock.tick(2000);
+    p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(1000);
+    p.h.nav("/c/" + "b".repeat(24));
+    p.editor().remove();
+    p.h.page.addEditor().id = "prompt-textarea";
+    p.h.page.addUserMsg("牛奶").setAttribute("data-message-author-role", "user");
+    p.h.clock.tick(3000);
+    p.h.click(p.h.reopenBtn());
+    p.h.clock.tick(3000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
+  it("Enter 之後 0.45 秒平台才清空輸入框：還在半秒內，算收下，不得放回", () => {
+    const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
+    p.h.clock.tick(1000);
+    p.editor().addEventListener("keydown", () => p.h.win.setTimeout(() => { p.editor().textContent = ""; }, 450), { once: true });
+    p.h.type("第一句");
+    p.h.clock.tick(45000);
+    assert.strictEqual(p.h.pen().value, "");
+    p.h.cleanup();
+  });
+
   it("Enter 沒被收下，平台過了半秒多才清空輸入框、沒有新訊息：不論網址監看剛好輪到什麼時候，文字都放回輸入框", () => {
     for (let at = 0; at < 700; at += 50) {
       const p = livePlatform({ url: "/chat/a", convs: A, button: false, onEnter: "ignore" });
@@ -2989,7 +3072,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
   }
 
   // 送出鍵還不能按時會重試，每次都要比對。量 CPU 時間（比較不受機器忙不忙影響），扣掉一樣長、沒有記號的字，剩下的就是記號造成的
-  it("貼上很長的一行、有很多不成對的記號，平台又整理過格式：比對不得卡住分頁", () => {
+  for (const mark of [" _a", "`"]) it(`貼上很長的一行、有很多不成對的「${mark.trim()}」，平台又整理過格式：比對不得卡住分頁`, () => {
     const cost = (word) => {
       const p = livePlatform({ url: "/chat/a", convs: A, blocked: true });
       const text = word.repeat(8000).trim();
@@ -3007,7 +3090,7 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
       return (user + system) / 1000;
     };
     const plain = cost(" aa"); // 先跑：暖機的時間不算在有記號的那次
-    const extra = Math.round(cost(" _a") - plain);
+    const extra = Math.round(cost(mark) - plain);
     assert.ok(extra < 1500, `多用了 ${extra}ms`);
   });
 
@@ -3442,6 +3525,10 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     ["# **牛奶**", "**牛奶**"],
     ["這是**重點**，用 `npm` 裝", "這是重點，用 npm 裝"],
     ["~~牛奶~~ _起司_", "牛奶 起司"],
+    ["正則的 `*` 是什麼", "正則的 * 是什麼"],
+    ["`*`和`a`差在哪", "*和a差在哪"],
+    ["用 `**` 還是 ``a`b``", "用 ** 還是 a`b"],
+    ["**`npm`** 是什麼", "npm 是什麼"],
     ["他說 \"好\"...", "他說 “好”…"],
     ["牛奶 -- 2 * 3 != 5", "牛奶 — 2 × 3 ≠ 5"],
   ]) {
