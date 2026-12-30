@@ -29,16 +29,20 @@
       editor: 'div.ProseMirror[contenteditable="true"], div[contenteditable="true"]',
       sendBtn:
         'button[aria-label="Send message"], button[aria-label="Send Message"], button[data-testid="send-button"], fieldset button[type="submit"]',
+      // chat-input-stop 是 2026-12-23 實測的新版 testid（與介面語言無關）。中文介面的字樣未實機確認，
+      // 刻意不用「停止」子字串比對：常駐的「停止錄音」之類按鈕會讓回覆一直被判定為串流中。
       stopBtn:
-        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"]',
+        'button[aria-label="Stop response"], button[aria-label="Stop Response"], button[data-testid="stop-button"], button[data-testid="chat-input-stop"]',
       // 真正的回覆內文容器（依序嘗試）
       response:
         'div.font-claude-message, [data-testid="assistant-message"], div[data-is-streaming]',
       // 使用者訊息（載入既有對話用）。實測 claude.ai 用 [data-testid="user-message"]
       userMsg: '[data-testid="user-message"], div.font-user-message',
       // 擷取內文時要剔除的雜訊：無障礙標籤、按鈕、思考/推理區塊
+      // 2026-12-23 實測：回覆元素內含訊息工具列（message-actions，含 <time>「just now」），一併剔除
+      // 2026-12-23 實測：延伸思考／工具使用時，回覆開頭有 TurnStatus 狀態列（「Working out …」），一併剔除
       noise:
-        '.sr-only, [class*="sr-only"], button, details, [data-testid*="thinking" i], [class*="thinking" i], [aria-label*="thinking" i]',
+        '.sr-only, [class*="sr-only"], button, details, [data-testid*="thinking" i], [class*="thinking" i], [aria-label*="thinking" i], [data-testid="message-actions"], [role="toolbar"], time, [data-testid="TurnStatus"]',
       // 側邊欄的歷史對話連結（每筆對話 = 一個 /chat/<id> 連結）
       historyItem:
         'nav a[href^="/chat/"], aside a[href^="/chat/"], [data-testid*="nav" i] a[href^="/chat/"]',

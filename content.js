@@ -24,6 +24,19 @@
     return;
   }
 
+  // 首訊送出後的暫時對話路徑（選用；目前只有 chatgpt.com 的 /c/local-chatgpt%3A<uuid>）。
+  function isPendingConversationPath(pathname) {
+    return (
+      typeof PLATFORM.isPendingConversationPath === "function" &&
+      PLATFORM.isPendingConversationPath(pathname)
+    );
+  }
+
+  // 目前路徑是否屬於某個對話：正式對話路徑，或首訊送出後的暫時路徑。
+  function isConversationPath(pathname) {
+    return PLATFORM.isExistingConversationPath(pathname) || isPendingConversationPath(pathname);
+  }
+
   // i18n helper（messages.js + i18n.js 注入後掛在 globalThis.RiddleDiary.i18n）
   const _i18n = (globalThis.RiddleDiary && globalThis.RiddleDiary.i18n) || null;
   function t(key) {
@@ -99,8 +112,22 @@
   let bootComplete = false; // boot() 完成後設為 true；防止 storage.onChanged 在初始化前觸發重渲染
   let state = { enabled: true, persona: true };
   let personaSent = false; // 每次載入只在第一則訊息前置人設
-  let busy = false;
-  const queued = []; // busy 時按 Enter 的訊息佇列，本回合結束後依序送出
+  // 日記現在能不能送訊息：
+  //   "idle"    可以，寫了就送。
+  //   "loading" 換頁後，目的地的內容還沒鋪好（或平台還在生成上一則）。眼前的輸入框、送出鍵、訊息
+  //             可能還是上一個對話的。
+  //   "turn"    一則訊息已送出，正在等回覆、寫回覆。
+  // 不是 "idle" 時寫的訊息先排進 queued。離開這兩種狀態只有兩條路：settle()（送下一則）、
+  // giveBack()（不送了，文字放回輸入框）。停掉計時器卻沒走其中一條，之後寫的就永遠送不出去。
+  let phase = "idle";
+  const queued = [];
+  let composing = false; // 使用者正在用輸入法選字
+  // 本回合這一則，還沒看到它真的送出去（按到送出鍵之前）。這時切走、闔上再翻開、或等不到，要還給使用者。
+  // text：使用者寫的；full：實際寫進平台的（可能帶人設）；before：送出前就在頁面上的使用者訊息；
+  // entered：按過 Enter，或平台的輸入框已經清空，可能送出了。
+  let unsent = null;
+  let current = null; // 本回合這一則，送出後仍記著，到回合結束為止
+  let lastWrite = null; // 上次寫進平台輸入框的：原文（text）與平台整理後的樣子（wrote）
   let overlay = null;
   let fontsInjected = false;
   // 進行中的計時器（換頁時需清除，避免舊對話的回應/輪詢寫進新對話）
@@ -110,9 +137,17 @@
   let urlWatchId = null; // watchUrlChanges 的輪詢（模組作用域，resetState 可清除）
   let openBookTimer = null; // 開書動畫的計時器：防連點重複 startIntro，resetState 一併清
   let trackStreamingTimer = null; // 載入串流中對話的追蹤輪詢（獨立於 activeResponseTimer，避免互清）
-  // 上次渲染的 DOM 節點實例集合，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
+  // 眼前各訊息節點屬於哪個對話，用於偵測 SPA 換頁是否已換新：比字串指紋更精準——
   // 即使新舊對話文字完全相同，React 重掛載出的也是全新節點實例，故能「零延遲」分辨。
-  let lastRenderedNodes = new Set();
+  // 節點 → { path, text }：這個節點屬於哪個對話路徑、當時的文字（見 rememberNodes / isLeftoverNode）
+  let lastRenderedNodes = new Map();
+  // 使用者最近一次自己前往的別的對話（點了連結、或按瀏覽器上一頁／下一頁）。網址真的變成它，才算離開目前的對話（見 checkUrl）。
+  // 用完不必清：它是既有對話，之後不可能又是首訊轉址的目的地。
+  let historyTarget = null;
+  // 只增不減，每次 resetState（換頁、闔上、停用）加一：讓非同步的後續步驟認得「自己那一回合已經不算數」，
+  // 不再收尾、不送排隊的訊息。已經寫進平台輸入框的那一則不看它（闔上日記時仍要送出），看 unsent。
+  let resetSeq = 0;
+  let recentMove = null; // 有值＝從空白頁來到新對話頁還不到 15 秒，看不出平台換上新頁的輸入框了沒（見 sendToClaude 的 mine.look）
   let rdTextHolder = null; // cleanText 重複使用的離畫面隱藏容器（避免每次建立/移除）
 
   // ── [data-i18n] 重新套用機制 ────────────────────────────────────
@@ -156,6 +191,7 @@
       // boot() 未完成前不觸發 UI 動作（避免 initLocale 未 resolve、overlay 未建）；但仍要繼續往下處理
       // 同一批可能捎帶的 rd_persona / language 變更，避免整批被吞掉。
       if (changes.rd_enabled) {
+        if (bootComplete && overlay) checkUrl(); // 剛換頁、輪詢還沒輪到：先用切換前的狀態處理掉
         state.enabled = changes.rd_enabled.newValue;
         if (bootComplete) {
           if (state.enabled) {
@@ -164,7 +200,6 @@
             } else if (onOverlayPath()) { // 非對話頁則維持隱藏，不蓋住頁面
               overlay.classList.remove("rd-hidden");
               lastUrl = location.href;
-              lastRenderedNodes.clear(); // 重新啟用即是要立刻鋪上目前對話，不必等節點換新
               resetState();
               const feed = overlay.querySelector("#rd-feed");
               if (feed) feed.innerHTML = "";
@@ -202,7 +237,7 @@
         // pen placeholder 需單獨更新（因為它不是 textContent，而是 placeholder 屬性）
         const pen = overlay && overlay.querySelector("#rd-pen");
         if (pen) {
-          pen.placeholder = busy ? t("pen_placeholder_busy") : t("pen_placeholder");
+          pen.placeholder = phase === "turn" || queued.length ? t("pen_placeholder_busy") : t("pen_placeholder");
         }
       }
     });
@@ -293,7 +328,6 @@
       } else if (onOverlayPath()) { // 非對話頁不重現（stale 按鈕不得把 overlay 蓋到設定頁上）
         overlay.classList.remove("rd-hidden");
         lastUrl = location.href;
-        lastRenderedNodes.clear(); // 翻回即是要立刻鋪上目前對話，不必等節點換新
         resetState();
         const feed = overlay.querySelector("#rd-feed");
         if (feed) feed.innerHTML = "";
@@ -345,16 +379,190 @@
     if (activeResponseTimer) { clearInterval(activeResponseTimer); activeResponseTimer = null; }
     if (introPoll) { clearInterval(introPoll); introPoll = null; }
     if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
-    if (openBookTimer) { clearTimeout(openBookTimer); openBookTimer = null; }
+    if (openBookTimer) {
+      // 翻書動畫進行中被重置（換網址、闔上）：直接完成翻開、移除書封。只清計時器的話，
+      // 書封會停在透明的 rd-open 狀態永遠不移除（仍蓋在最上層吃點擊），開場白也被 startIntro 的書封守門擋下。
+      clearTimeout(openBookTimer);
+      openBookTimer = null;
+      const cover = overlay && overlay.querySelector("#rd-cover");
+      if (cover) cover.remove();
+    }
     if (trackStreamingTimer) { clearInterval(trackStreamingTimer); trackStreamingTimer = null; }
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
-    // Gemini-review: 刻意「不」在此無條件清 lastRenderedNodes。chat→chat 切換時 resetState 會先跑，
-    // 清掉會讓 staleness 偵測失效；只有停用/闔上（enabled=false）時才清，重新翻回不必等節點換新。
-    if (!state.enabled) lastRenderedNodes.clear();
-    busy = false;
-    queued.length = 0;
+    // 刻意不清 lastRenderedNodes：換對話時 resetState 會先跑，清掉就認不出舊節點。
+    resetSeq++;
+    giveBack();
+  }
+
+  // 可以送下一則了：有排隊的就送
+  function settle() {
+    if (takeBackUnsent()) return giveBack();
+    if (queued.length && composing) { // 送出要借用焦點，會打斷使用者正在選的字：等選完
+      const seq = resetSeq;
+      setTimeout(() => { checkUrl(); if (seq === resetSeq) settle(); }, 100);
+      return;
+    }
+    phase = "idle";
+    current = null; // 回合結束，不再抓著這個對話的節點
+    if (queued.length) return startTurn(queued.shift());
     const pen = overlay && overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 切到別的對話、或離開對話頁：還沒送出的都不送了，連已經寫進平台輸入框、還沒按到送出鍵的那一則
+  function leave(moved) {
+    takeBackUnsent(moved);
+    unqueue();
+  }
+
+  // 整頁離開（翻開新的一頁、平台自己整頁載入、重新整理）：還沒送出的字只在這一頁的記憶體裡，
+  // 搬進 sessionStorage，同一個分頁下次打開日記時放回輸入框
+  window.addEventListener("pagehide", () => {
+    if (!overlay || !overlay.isConnected) return;
+    if (unsent && unsent.look) unsent.look(); // 上次網址監看之後平台才收下的（例如闔上日記後，使用者自己在平台按了送出）
+    leave();
+    const pen = overlay.querySelector("#rd-pen");
+    if (pen.value) sessionStorage.setItem("rd_pen", pen.value);
+    pen.value = "";
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && overlay && overlay.isConnected) restorePen(); // 按上一頁，瀏覽器直接還原這一頁
+  });
+
+  function restorePen() {
+    overlay.querySelector("#rd-pen").value = sessionStorage.getItem("rd_pen") || "";
+    sessionStorage.removeItem("rd_pen");
+    fitPen();
+  }
+
+  function reloadInto(path) {
+    sessionStorage.setItem("rd_skipcover", "1");
+    window.location.href = path;
+  }
+
+  // 回傳有沒有收回。moved：已經切到別的對話了
+  function takeBackUnsent(moved) {
+    const mine = unsent;
+    unsent = null;
+    if (!mine || appearedOnPage(mine, moved)) return false;
+    current = null; // 已經還了，別再盯（整頁離開後可能按上一頁還原，本回合還在）
+    queued.unshift(mine.text);
+    if (mine.persona) personaSent = false; // 人設也沒送出去
+    return true;
+  }
+
+  function squash(text) {
+    return text.replace(/\s+/g, "");
+  }
+
+  // 平台編輯器已知會做的格式整理：整理後記號就不見了
+  const TIDY_RULES = [
+    [/^\s*```.*$/gm, ""], // 程式碼圍欄
+    [/^\s*([-*_])\1{2,}\s*$/gm, ""], // 分隔線
+    [/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1"], // 連結
+    [/^\s*(?:>+\s+)*(?:(?:\d+[.)]|[-*+]|#{1,6})\s+)?(?:\[[ x]\]\s+)?/gim, ""], // 引言、清單、標題、待辦
+    [/(?<![a-z0-9`])(`+)(?!`)(.{1,200}?)(?<!`)\1(?![a-z0-9`])/gi, "$2"], // 程式碼。裡面可以只有記號：`*`
+    [/(?<![a-z0-9])(\*{1,3}|_{1,3}|~~)([*_~`]{0,3}[^\s*_~`].{0,200}?)(?<=\S)\1(?![a-z0-9])/gi, "$2"], // 粗體、斜體、刪除線。裡面要有字：「***」不是斜體的「*」。限長：找不到收尾時不會每次都掃完整行
+  ];
+  // 會換成排版符號的，一律換回原本的寫法再比
+  const TYPOGRAPHY = {
+    "→": "->", "←": "<-", "⇒": "=>", "…": "...", "—": "--", "×": "*", "≠": "!=", "±": "+/-",
+    "“": '"', "”": '"', "‘": "'", "’": "'", "«": "<<", "»": ">>",
+  };
+
+  // 平台輸入框裡的（去掉空白後）是不是使用者寫的那句。平台可能整理過格式（每一種可能做、可能沒做，
+  // 所以各種組合都比）；其他符號都算內容，「1+2」和「1-2」不是同一句
+  function sameText(inBox, text) {
+    if (!inBox) return false;
+    const plain = (s) => squash(s).replace(/[→←⇒…—×≠±“”‘’«»]/g, (c) => TYPOGRAPHY[c]);
+    // 去掉重複的：大多數規則改不到任何字，不去重的話，很長的一行每次要多花好幾倍時間
+    const forms = TIDY_RULES.reduce((all, [find, to]) => [...new Set(all.concat(all.map((s) => s.replace(find, to))))], [text]);
+    return forms.some((form) => plain(form) === plain(inBox));
+  }
+
+  // 沒看到按下送出鍵、但可能已經送出的（見 entered）：訊息已經在頁面上就是送出了。平台顯示時也可能整理過格式；
+  // 已經切到別的對話的不能這樣比，那裡的訊息可能剛好只差格式
+  function appearedOnPage(mine, moved) {
+    return mine.entered && newUserMessages(mine).some((node) => {
+      const shown = cleanText(node);
+      if (squash(shown).endsWith(squash(mine.full))) return true;
+      if (moved || (mine.convo && mine.convo !== location.pathname)) return false;
+      const written = stripPersonaPrefix(shown);
+      // 帶著人設送的，頁面上的也要有：沒有的是別的對話裡剛好一樣的一句
+      return (!mine.persona || written !== shown) && sameText(squash(written), mine.text);
+    });
+  }
+
+  function newUserMessages({ before }) {
+    return Array.from(document.querySelectorAll(SELECTORS.userMsg)).filter((node) => !before.has(node));
+  }
+
+  // 等不到、或不該再送了
+  function giveBack() {
+    phase = "idle";
+    current = null;
+    unqueue();
+  }
+
+  // 還在排隊的訊息不送了。畫面上還沒有那一行：放回輸入框，不讓文字無聲消失
+  function unqueue() {
+    const pen = overlay && overlay.querySelector("#rd-pen");
+    if (pen && queued.length) {
+      pen.value = queued.concat(pen.value || []).join("\n");
+      fitPen();
+    }
+    queued.length = 0;
+    if (pen) pen.placeholder = t("pen_placeholder");
+  }
+
+  // 擴充更新後沒重新整理的分頁：不知道換頁了沒、也收不到回覆，等著送的訊息還給使用者
+  function warnStaleTab() {
+    takeBackUnsent();
+    giveBack();
+    ink(t("stale_tab"), "rd-diary");
+  }
+
+  // 輸入框高度跟著內容走。日記隱藏時量不到（scrollHeight 是 0），重新顯示後由 startIntro 補算。
+  function fitPen() {
+    const pen = overlay.querySelector("#rd-pen");
+    pen.style.height = "auto";
+    const border = pen.offsetHeight - pen.clientHeight; // scrollHeight 不含框線，少算就會一直有捲軸
+    if (pen.scrollHeight) pen.style.height = Math.min(pen.scrollHeight + border, 120) + "px";
+  }
+
+  // 記下頁面上的訊息節點屬於哪個對話，換頁後 startIntro 才認得「網址已換、DOM 還沒換」。
+  // keepPath：節點已經記過、文字也沒變，就保留原本的路徑（眼前可能還是更早那個對話的節點）。
+  function rememberNodes(nodes, keepPath) {
+    const prev = lastRenderedNodes;
+    lastRenderedNodes = new Map();
+    nodes.forEach((node) => {
+      const known = keepPath && prev.get(node);
+      const text = node.textContent;
+      lastRenderedNodes.set(node, {
+        path: known && known.text === text ? known.path : pageKey(location),
+        text,
+      });
+    });
+  }
+
+  // 網址沒變時呼叫：眼前的節點就是這個對話的（還沒換掉的舊節點保留原本的路徑）。
+  // 每次都整批重記，已經不在頁面上的節點不會一直被留著。
+  // 非對話頁（/settings…）上也要記：前一個對話的節點可能還留在頁面上，去到下一個對話時仍要認得。
+  function trackVisibleNodes() {
+    rememberNodes(messageNodes(), true);
+  }
+
+  // 剛出現、還沒記過的節點，是 path 那個對話的
+  function rememberNewNodes(path) {
+    messageNodes().forEach((node) => {
+      if (!lastRenderedNodes.has(node)) lastRenderedNodes.set(node, { path, text: node.textContent });
+    });
+  }
+
+  // 別的對話留下來的節點。平台沿用節點只換文字的，rememberNodes 已改記成目前路徑，不算。
+  function isLeftoverNode(node) {
+    const known = lastRenderedNodes.get(node);
+    return !!known && known.path !== pageKey(location);
   }
 
   // 監看 SPA 換頁：各 AI 對話平台在側邊欄切換對話多半不會重整頁面，
@@ -363,68 +571,152 @@
   function watchUrlChanges() {
     // 清除舊的輪詢再重新啟動，避免多重呼叫造成並行輪詢
     if (urlWatchId) { clearInterval(urlWatchId); urlWatchId = null; }
-    urlWatchId = setInterval(() => {
-      if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
-      if (location.href === lastUrl) return;
-      const oldUrl = lastUrl;
-      lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
-      // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
-      // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
-      if (!overlay) {
-        if (state.enabled && onOverlayPath()) {
-          buildOverlay();
-        } else if (!state.enabled && onOverlayPath()) {
-          ensureReopenButton();
-          updateReopenVisibility();
-        }
+    urlWatchId = setInterval(checkUrl, 700);
+    trackVisibleNodes(); // 不等第一次輪詢：剛開頁就切走也要認得舊節點
+  }
+
+  // 瀏覽器上一頁／下一頁到某個對話，是使用者自己前往的；平台自動轉址走 pushState，不會有這個事件。
+  // isTrusted：有些網站的路由程式會自己發假的 popstate，不算。
+  // 用 capture，趕在平台換掉畫面之前：這時網址已經換了，眼前的訊息還是上一頁的。
+  window.addEventListener("popstate", (e) => {
+    if (!e.isTrusted) return;
+    if (isConversationPath(location.pathname)) historyTarget = location.pathname;
+    if (location.href !== lastUrl) rememberNewNodes(pageKey(new URL(lastUrl)));
+  }, true);
+
+  // 點了通往別的對話的連結（平台側邊欄，或日記的歷史面板代點）也是。只記目標、不在這裡重置：
+  // 平台不一定真的換頁，等網址變成目標，才由 checkUrl 放棄進行中的回合並重鋪。
+  // 日記開著時，焦點不該留在被蓋住的平台輸入框（例如平台送出後自己拿走），
+  // 否則使用者接著寫的字會打進看不見的地方，下一次送出時被蓋掉
+  document.addEventListener("focusin", () => {
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (overlay && !overlay.classList.contains("rd-hidden") && active && active.closest(SELECTORS.editor)) {
+        // 書封還蓋著時看不到日記輸入框裡的草稿，焦點給書封（按 Enter 就是翻開）
+        (overlay.querySelector("#rd-cover") || overlay.querySelector("#rd-pen")).focus();
+      }
+    }, 0);
+  });
+
+  document.addEventListener("click", (e) => {
+    checkUrl(); // 上次網址監看之後才出現的節點也補記（開新對話的可能是按鈕，不是連結）
+    const link = e.target.closest && e.target.closest("a[href]");
+    if (!link || !isConversationPath(link.pathname) || link.pathname === location.pathname) return; // 點目前這個不算，別蓋掉剛點過的目標
+    historyTarget = link.pathname;
+  }, true);
+
+  // 還沒開始聊的新對話頁（不含 GPT、專案頁）
+  function isNewPage(pathname) {
+    return pathname === "/" || pathname === PLATFORM.newChatPath;
+  }
+
+  // 節點記在哪一頁名下。無痕／臨時對話整段都停在新對話頁、只差參數，所以新對話頁要連參數一起記
+  function pageKey({ pathname, search }) {
+    return isNewPage(pathname) ? pathname + search : pathname;
+  }
+
+  // 除了每 700ms 輪詢一次，寫新訊息、按送出鍵、回合收尾之前也要先呼叫：
+  // 不然使用者剛切走、輪詢還沒輪到的空檔裡，會把訊息送進別的對話，或把剛寫的訊息弄丟。
+  function checkUrl() {
+    if (!extValid()) { clearInterval(urlWatchId); urlWatchId = null; return; } // 擴充重載後舊分頁 context 失效 → 停掉輪詢
+    if (location.href === lastUrl) {
+      trackVisibleNodes();
+      if (unsent && unsent.look) unsent.look(); // 闔上日記後只剩這裡還會看平台收下了沒
+      return;
+    }
+    const oldUrl = lastUrl;
+    lastUrl = location.href; // 隨時更新；隱藏時切換對話的重載改由「重新啟用」時主動處理
+    // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
+    // 有些平台中途會經過暫時路徑（chatgpt.com 實測：/ → /c/local-chatgpt%3A<uuid> → /c/<id>），
+    // 由平台檔以選用的 isPendingConversationPath 宣告：來源是暫時路徑時視同「尚未成為對話」，
+    // 目的地是暫時路徑時也視同「進入對話」，兩段跳轉都屬同一回合。
+    let wasNonConvo = true;
+    let oldPath = null;
+    let oldSearch = "";
+    let oldKey = null;
+    try {
+      ({ pathname: oldPath, search: oldSearch } = new URL(oldUrl));
+      oldKey = pageKey({ pathname: oldPath, search: oldSearch });
+      wasNonConvo = isPendingConversationPath(oldPath) || !PLATFORM.isExistingConversationPath(oldPath);
+    } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
+    const intoConvo = isConversationPath(location.pathname);
+    // 使用者自己前往的不是轉址：照一般換頁處理，放棄本回合與排隊的訊息。
+    const pickedFromHistory = location.pathname === historyTarget;
+    const becameConvo = wasNonConvo && intoConvo && !pickedFromHistory;
+    if (becameConvo) {
+      // 同一個對話只是換了網址：記過的節點跟著改路徑，之後才不會被當成別的對話留下的。
+      // 日記闔著、停用或還沒建立時也要改（在平台上聊了第一則才翻回）。
+      lastRenderedNodes.forEach((known) => {
+        // 平台可能先改過新對話頁的參數，第一則訊息記在更早那個網址名下
+        if (known.path === oldKey || isNewPage(known.path.split("?")[0])) known.path = pageKey(location);
+      });
+      trackVisibleNodes(); // 剛出現、還沒記過的（第一則和它的回覆）也是這個對話的
+    } else if (isNewPage(location.pathname)) {
+      rememberNewNodes(oldKey); // 來到新對話頁，這裡不會有訊息：沒記過的節點都是上一頁留下的
+      clearTimeout(recentMove);
+      // 上一頁有訊息的話，startIntro 會等它們消失才送，那時已經換好了
+      recentMove = lastRenderedNodes.size ? null : setTimeout(() => { recentMove = null; }, 15000);
+    }
+    // 既有對話只改參數、或平台自己改新對話頁的路徑（例如 / → /new）不算切走，排隊的訊息留著。
+    // 新對話頁之間只要參數不同就算切走：無痕／臨時對話整段都停在新對話頁，只差參數
+    const newToNew = isNewPage(oldPath) && isNewPage(location.pathname);
+    const samePlace = newToNew ? location.search === oldSearch : location.pathname === oldPath;
+    // 不是使用者點的可能是平台轉址（GPT、專案頁送出第一則後），那裡的訊息就是這一句；寫在既有對話裡的，歸還時會自己比網址
+    if (!samePlace && !becameConvo) leave(pickedFromHistory);
+    // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
+    // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
+    if (!overlay) {
+      if (state.enabled && onOverlayPath()) {
+        buildOverlay();
+      } else if (!state.enabled && onOverlayPath()) {
+        ensureReopenButton();
+        updateReopenVisibility();
+      }
+      return;
+    }
+    // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面
+    if (!onOverlayPath()) {
+      if (!overlay.classList.contains("rd-hidden")) {
+        overlay.classList.add("rd-hidden");
+        resetState(); // 清背景計時器（urlWatchId 一併被清）→ 立刻重啟監看
+        watchUrlChanges();
+      }
+      updateReopenVisibility();
+      return;
+    }
+    if (overlay.classList.contains("rd-hidden")) {
+      // 使用者主動闔上（enabled=false）→ 保持隱藏，重載交由「翻回」按鈕處理
+      if (!state.enabled) {
+        personaSent = false; // 闔上期間換到新對話，翻回後的第一則也要前置人設（既有對話另有判斷擋住）
+        updateReopenVisibility(); // 闔上狀態下換頁：翻回按鈕跟著路由顯示/隱藏
         return;
       }
-      // 離開對話頁（去 /new、/、/settings…）→ 清掉上次節點集合，釋放對 detached 節點的參照。
-      // 對話→對話直接切換時目的地仍是對話頁，不會清，stale 偵測照常運作。
-      if (!PLATFORM.isExistingConversationPath(location.pathname)) lastRenderedNodes.clear();
-      // 導航到非 overlay 頁（/settings、/login…）→ 隱藏日記，別蓋住頁面
-      if (!onOverlayPath()) {
-        if (!overlay.classList.contains("rd-hidden")) {
-          overlay.classList.add("rd-hidden");
-          resetState(); // 清背景計時器（urlWatchId 一併被清）→ 立刻重啟監看
-          watchUrlChanges();
-        }
-        updateReopenVisibility();
-        return;
-      }
-      if (overlay.classList.contains("rd-hidden")) {
-        // 使用者主動闔上（enabled=false）→ 保持隱藏，重載交由「翻回」按鈕處理
-        if (!state.enabled) {
-          updateReopenVisibility(); // 闔上狀態下換頁：翻回按鈕跟著路由顯示/隱藏
-          return;
-        }
-        // 先前離開對話頁被自動隱藏（仍 enabled）→ 回到對話頁重新顯示；
-        // 不 return：往下走統一重置＋startIntro 重新鋪內容
-        overlay.classList.remove("rd-hidden");
-        updateReopenVisibility();
-      }
-      // 送出第一則訊息後，平台會把新對話從 / 或 /new 或 /app 重導到既有對話路徑。
-      // 若此時正忙（busy：第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
-      // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
-      let wasNonConvo = true;
-      try {
-        wasNonConvo = !PLATFORM.isExistingConversationPath(new URL(oldUrl).pathname);
-      } catch (e) { /* oldUrl 異常時保守視為非對話頁 */ }
-      if (wasNonConvo && PLATFORM.isExistingConversationPath(location.pathname) && busy) {
-        return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
-      }
-      // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
-      // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
-      clearInterval(urlWatchId);
-      urlWatchId = null;
-      resetState();
-      personaSent = false; // 新對話要重新前置人設
-      overlay.classList.remove("rd-hist-open");
-      const feed = overlay.querySelector("#rd-feed");
-      if (feed) feed.innerHTML = "";
-      reloadTimer = setTimeout(startIntro, 500); // 給 AI 平台換上新對話內容的時間
-      watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測
-    }, 700);
+      // 先前離開對話頁被自動隱藏（仍 enabled）→ 回到對話頁重新顯示；
+      // 不 return：往下走統一重置＋startIntro 重新鋪內容
+      overlay.classList.remove("rd-hidden");
+      updateReopenVisibility();
+    }
+    // 轉址時若正在一個回合裡（第一則訊息的動畫/輪詢進行中），不要重置與清空畫面，
+    // 否則第一則回應的墨水書寫動畫會被打斷、凍成不再更新的靜態快照。
+    if (becameConvo && phase === "turn") return; // 維持同一回合：動畫與 watchResponse 繼續，lastUrl 已更新故不會重觸
+    // 換對話了 → 先明確停掉目前這支 interval（防止 resetState 被呼叫後 ID 已被清空
+    // 但 setInterval 回呼仍持續觸發的競態），再統一重置並重新啟動監聽。
+    clearInterval(urlWatchId);
+    urlWatchId = null;
+    const kept = phase === "loading" && samePlace ? queued.splice(0) : [];
+    resetState();
+    queued.push(...kept);
+    phase = "loading";
+    personaSent = false; // 新對話要重新前置人設
+    overlay.classList.remove("rd-hist-open");
+    const feed = overlay.querySelector("#rd-feed");
+    if (feed) feed.innerHTML = "";
+    const seq = resetSeq;
+    reloadTimer = setTimeout(() => {
+      checkUrl(); // 這段時間又換了頁、網址監看還沒輪到：交給它重來
+      if (seq === resetSeq) startIntro();
+    }, 500); // 給 AI 平台換上新對話內容的時間
+    watchUrlChanges(); // 重新啟動 URL 監聽，確保 SPA 後續換頁仍可偵測
   }
 
   // 讓非 <button> 的可點元素也能用鍵盤（Enter / Space）操作
@@ -507,16 +799,17 @@
       if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        submit(pen.value);
+        submit();
       }
     });
-    pen.addEventListener("input", () => {
-      pen.style.height = "auto";
-      pen.style.height = Math.min(pen.scrollHeight, 120) + "px";
-    });
+    composing = false;
+    pen.addEventListener("compositionstart", () => { composing = true; });
+    pen.addEventListener("compositionend", () => { composing = false; });
+    pen.addEventListener("input", fitPen);
+    restorePen();
 
     overlay.querySelector("#rd-close").addEventListener("click", () => {
-      state.enabled = false; // 同步更新，讓 resetState 能據此清掉 lastRenderedNodes（storage 事件是非同步的）
+      state.enabled = false; // 同步更新（storage 事件是非同步的）：闔上期間網址監看靠它判斷要保持隱藏
       overlay.classList.add("rd-hidden"); // 直接隱藏，不依賴 storage 事件
       resetState(); // 清掉背景計時器，避免隱藏後還在空轉
       watchUrlChanges(); // resetState 清了 urlWatchId：闔上期間仍要監看路由，翻回按鈕才會跟著顯示/隱藏
@@ -569,8 +862,7 @@
     overlay.querySelector("#rd-new").addEventListener("click", () => {
       // 驗證 platform 提供的 newChatPath 為同源 https 相對路徑，防 javascript:/data: sink
       const safe = safeSameOriginPath(PLATFORM.newChatPath || "/new") || "/new";
-      sessionStorage.setItem("rd_skipcover", "1");
-      window.location.href = safe;
+      reloadInto(safe);
     });
 
     // 啟動書封：點擊翻開；若剛從歷史切換進來則略過書封
@@ -600,41 +892,62 @@
   }
 
   function startIntro() {
+    fitPen();
+    // 書封還沒翻開：開場交給 openBook（它會先移除書封再呼叫這裡）。否則換頁監看、
+    // 翻回按鈕等路徑會先在書封底下寫一次開場白，翻開後再寫一次 → 重複兩行。
+    if (overlay.querySelector("#rd-cover")) return;
     const pen = overlay.querySelector("#rd-pen");
     if (introPoll) { clearInterval(introPoll); introPoll = null; } // 避免並行輪詢
+    phase = "loading";
+    pen.focus(); // 平台可能早就把焦點放在自己的輸入框，等開場白寫完才拿回來會漏掉先打的字
     // 在既有對話頁 → 等訊息載入後，把整段對話鋪進日記；否則顯示開場白
-    if (PLATFORM.isExistingConversationPath(location.pathname)) {
-      let tries = 0;
-      const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
-      introPoll = setInterval(() => {
-        if (!extValid()) { clearInterval(introPoll); introPoll = null; return; } // 孤立腳本自我銷毀
-        tries++;
-        const nodes = document.querySelectorAll(
-          SELECTORS.userMsg + "," + SELECTORS.response
-        );
-        // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
-        // 若當前任一節點仍是「上次渲染過的同一實例」，代表 DOM 尚未換新，繼續等（逾時才放行）。
-        const isStale = Array.from(nodes).some((node) => lastRenderedNodes.has(node));
-        if (nodes.length && isStale && tries < MAX_TRIES) {
-          return;
-        }
-        if (nodes.length) {
-          clearInterval(introPoll);
-          introPoll = null;
-          renderExisting(nodes);
-          if (pen) pen.focus();
-          trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
-        } else if (tries > MAX_TRIES) {
-          clearInterval(introPoll);
-          introPoll = null;
-          // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
-          // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
-          ink(t("load_fail"), "rd-diary");
-        }
-      }, 300);
-    } else {
+    const inConvo = PLATFORM.isExistingConversationPath(location.pathname);
+    if (!inConvo) {
       showIntroLine(pen);
+      if (!messageNodes().some(isLeftoverNode) && !document.querySelector(SELECTORS.stopBtn)) return settle();
     }
+    let tries = 0;
+    const MAX_TRIES = 50; // 約 15 秒（300ms × 50）：對話頁必有歷史訊息，放寬以容忍慢速網路
+    introPoll = setInterval(() => {
+      if (!extValid()) { // 孤立腳本停止輪詢
+        clearInterval(introPoll);
+        introPoll = null;
+        return warnStaleTab();
+      }
+      const seq = resetSeq;
+      checkUrl(); // 剛換頁、網址監看還沒輪到：交給它重來，別把舊畫面當成新對話鋪上去
+      if (seq !== resetSeq) return;
+      tries++;
+      const nodes = messageNodes();
+      // SPA 換對話時，頁面 DOM 可能還殘留上一段對話的訊息；
+      // 若當前任一節點仍是別的對話留下來的，代表 DOM 尚未換新，繼續等（逾時才放行）。
+      // 新對話頁上還在生成（剛送出第一則就闔上再翻開）也要等，這時按不到送出鍵。
+      const hasLeftovers = nodes.some(isLeftoverNode);
+      const isStale = hasLeftovers || (!inConvo && !!document.querySelector(SELECTORS.stopBtn));
+      if (isStale && tries < MAX_TRIES) return;
+      if (inConvo && !nodes.length && tries <= MAX_TRIES) return;
+      // 等到逾時，畫面上還有別頁的訊息、或什麼都沒有：眼前的輸入框可能還是上一個對話的。
+      // 排隊的字還給使用者，不替使用者送。只是還在生成就照送，這裡都是這一頁自己的
+      const notReady = hasLeftovers || (inConvo && !nodes.length);
+      if (notReady && queued.length && composing) return; // 改寫輸入框會打斷使用者正在選的字：等選完
+      clearInterval(introPoll);
+      introPoll = null;
+      if (notReady) unqueue();
+      if (inConvo && nodes.length) {
+        renderExisting(nodes);
+        if (pen) pen.focus();
+        trackIfStreaming(); // 若載入時對話仍在串流，追蹤到完成後重新整段渲染
+        if (trackStreamingTimer) return; // 那時才算鋪好
+      } else if (!inConvo) {
+        // 等到逾時還在的，就是這一頁自己的（無痕對話聊過後平台改了參數）；不改記的話每次翻開都要再等
+        rememberNodes(nodes, false);
+      } else {
+        // 對話頁必有歷史訊息，逾時仍空 = 載入失敗，顯示錯誤而非「空白新日記」開場白
+        // （後者會誤導，且歷史訊息真的載入後也無法再鋪進來）。
+        ink(t("load_fail"), "rd-diary");
+      }
+      settle(); // 目的地鋪好了
+    }, 300);
   }
 
   function showIntroLine(pen) {
@@ -658,8 +971,8 @@
     });
     feed.appendChild(frag);
     feed.scrollTop = feed.scrollHeight;
-    // 記下這次渲染的節點實例，供下次 SPA 換頁時比對 DOM 是否已換新
-    lastRenderedNodes = new Set(nodes);
+    // 供下次 SPA 換頁時比對 DOM 是否已換新
+    rememberNodes(nodes, false);
   }
 
   // 若載入既有對話時平台仍在串流，追蹤到串流結束後「重新整段渲染」（取得最終乾淨內文、避免重複）。
@@ -672,23 +985,24 @@
     let last = "";
     // 記住本追蹤所屬對話的路徑：若在 watchUrlChanges（700ms 輪詢）察覺換頁前使用者已切走，
     // 這裡（400ms 輪詢）可能搶先讀到新對話的 live DOM 並誤把它當本回合結果 renderExisting。
-    // 故每拍先比對路徑，一旦不同就自我取消、不渲染，交由換頁處理流程重鋪新對話。
+    // 故每拍先比對路徑，不同就跳過，交由換頁處理流程取消本追蹤、重鋪新對話。
+    // 不在這裡取消：700ms 內又切回來的話換頁處理不會察覺，就沒有人來收尾了。
     const trackedPath = location.pathname;
     trackStreamingTimer = setInterval(() => {
-      if (!extValid() || !overlay || overlay.classList.contains("rd-hidden") || location.pathname !== trackedPath) {
+      if (!extValid()) {
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
-        return;
+        return warnStaleTab();
       }
+      if (location.pathname !== trackedPath) return;
       const streaming = !!document.querySelector(SELECTORS.stopBtn);
       const cur = latestResponseText();
       if (cur !== last) { last = cur; stable = 0; } else stable++;
       if (!streaming && stable >= 3) {
         clearInterval(trackStreamingTimer);
         trackStreamingTimer = null;
-        renderExisting(
-          document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response)
-        );
+        renderExisting(messageNodes());
+        settle();
       }
     }, 400);
   }
@@ -771,15 +1085,12 @@
           live = a.isConnected ? a : null;
         }
         if (live) {
-          live.click(); // SPA 軟導航
+          live.click(); // SPA 軟導航（目標由上面的 click 監聽記下）
         } else {
           // 找不到可用錨點 → 退回 hard reload；驗證 href 為同源絕對路徑，
           // 防止 host 頁面若曾嵌 javascript:/data: 連結被誤導。
           const safe = safeSameOriginPath(href);
-          if (safe) {
-            sessionStorage.setItem("rd_skipcover", "1");
-            window.location.href = safe;
-          }
+          if (safe) reloadInto(safe);
         }
       });
       list.appendChild(item);
@@ -844,6 +1155,11 @@
     });
   }
 
+  // 頁面上目前所有訊息節點（雙方的，未去巢狀）
+  function messageNodes() {
+    return Array.from(document.querySelectorAll(SELECTORS.userMsg + "," + SELECTORS.response));
+  }
+
   // 取得目前所有「助理回覆」節點（已去巢狀）。
   function responseNodes() {
     return outermost(document.querySelectorAll(SELECTORS.response));
@@ -861,19 +1177,29 @@
     const clone = node.cloneNode(true);
     clone.querySelectorAll(SELECTORS.noise).forEach((el) => el.remove());
     if (!rdTextHolder || !rdTextHolder.isConnected) {
-      rdTextHolder = document.getElementById("rd-text-holder");
-      if (!rdTextHolder) {
-        rdTextHolder = document.createElement("div");
-        rdTextHolder.id = "rd-text-holder";
-        rdTextHolder.style.cssText =
-          "position:absolute;left:-99999px;top:0;width:640px;visibility:hidden;white-space:pre-wrap;";
-        document.documentElement.appendChild(rdTextHolder);
-      }
+      // 不沿用頁面上殘留的同 id 節點：它可能是舊版留下的 visibility:hidden 樣式（見下）。
+      const stale = document.getElementById("rd-text-holder");
+      if (stale) stale.remove();
+      rdTextHolder = document.createElement("div");
+      rdTextHolder.id = "rd-text-holder";
+      rdTextHolder.setAttribute("aria-hidden", "true");
+      // 不可用 visibility:hidden：innerText 依規範會略過 visibility 非 visible 的文字，
+      // Chrome 159 實測整段回覆取出空字串（三站日記都顯示不出回覆）。改用移出畫面＋透明。
+      rdTextHolder.style.cssText =
+        "position:absolute;left:-99999px;top:0;width:640px;opacity:0;pointer-events:none;white-space:pre-wrap;";
+      document.documentElement.appendChild(rdTextHolder);
     }
     rdTextHolder.replaceChildren(clone);
+    // 剛插入的 content-visibility:auto 節點還沒被判定可見，innerText 會整塊略過。只改 auto；
+    // hidden 是平台刻意藏起來的，不動。
+    // 先全部讀完再一次改：邊讀邊改會讓瀏覽器每個節點重算一次樣式，長回覆會卡住頁面。
+    [clone, ...clone.querySelectorAll("*")]
+      .filter((el) => getComputedStyle(el).contentVisibility === "auto")
+      .forEach((el) => { el.style.contentVisibility = "visible"; });
     let text = (clone.innerText || "").replace(/\u00A0/g, " ").trim();
     rdTextHolder.replaceChildren();
-    text = text.replace(/^(Claude|ChatGPT|Gemini|Assistant|Model)\s+(responded|said)\s*:?\s*|^You\s+said\s*:?\s*/i, "");
+    // 平台給螢幕閱讀器的標籤（「You said:」）。後面沒有冒號或換行的是正文
+    text = text.replace(/^(?:(?:Claude|ChatGPT|Gemini|Assistant|Model)\s+(?:responded|said)|You\s+said)[^\S\n]*(?::|\n|$)\s*/i, "");
     cleanTextCache.set(node, { src: srcNow, out: text });
     return text;
   }
@@ -883,43 +1209,64 @@
   }
 
   // ── 送出 + 接收 ─────────────────────────────────────────────────
-  function submit(raw) {
+  function submit() {
+    if (overlay.querySelector("#rd-cover")) return; // 書封還蓋著（例如用 Tab 鍵走到輸入框）：看不見的草稿不送
+    composing = false; // 走到這裡一定不在選字。選字中輸入框被改寫的話，瀏覽器不會送 compositionend
     const pen = overlay.querySelector("#rd-pen");
-    const text = (raw || "").trim();
-    // 先驗證底層編輯器存在再清空輸入框：頁面異常時保留使用者辛苦打的字，不被吞掉。
-    if (text && !document.querySelector(SELECTORS.editor)) {
-      ink(t("no_editor"), "rd-diary");
+    const raw = pen.value;
+    const text = raw.trim();
+    pen.value = ""; // 先拿走這一則：checkUrl 可能把排隊的文字放回輸入框，那些要留著
+    checkUrl(); // 剛切到別的對話：先放棄舊回合，這則才會送進眼前的對話，而不是跟著舊佇列被清掉
+    const hidden = overlay.classList.contains("rd-hidden"); // 剛離開對話頁、日記已收起
+    const noEditor = !document.querySelector(SELECTORS.editor);
+    if (text && (hidden || noEditor)) {
+      // 不送，使用者辛苦打的字還給輸入框
+      pen.value += (pen.value && "\n") + raw;
+      fitPen();
+      if (!hidden) ink(t("no_editor"), "rd-diary");
       return;
     }
-    pen.value = "";
-    pen.style.height = "auto";
+    fitPen();
     if (!text) return;
-    if (busy) {
+    if (phase !== "idle") {
       queued.push(text);
+      pen.placeholder = t("pen_placeholder_busy");
       return;
     }
     startTurn(text);
   }
 
   function startTurn(text) {
-    busy = true;
+    if (!extValid()) { // 認不出換頁、可能送進別的對話，也收不到回覆：不送
+      queued.unshift(text);
+      return warnStaleTab();
+    }
+    phase = "turn";
     const pen = overlay.querySelector("#rd-pen");
     if (pen) pen.placeholder = t("pen_placeholder_busy");
-    ink(text, "rd-me");
+    const line = ink(text, "rd-me");
     let toSend = text;
-    if (state.persona && !personaSent) {
-      toSend = getPersona() + text;
-      personaSent = true;
-    }
+    // 人設只在「新對話」的第一則前置（owner 2026-12-23 裁決 B）：既有對話裡已帶過人設，
+    // 重新整理或換對話後再前置，只會在原平台的對話裡累積重複的人設段落。
+    const inExistingConvo = isConversationPath(location.pathname);
+    const withPersona = state.persona && !personaSent && !inExistingConvo;
+    if (withPersona) toSend = getPersona() + text;
     const baseline = responseNodes().length;
     const prev = latestResponseText();
+    const before = new Set(document.querySelectorAll(SELECTORS.userMsg));
+    // convo：寫在哪個對話。換過頁的，網址監看不一定看得到（擴充失效、馬上重新整理），歸還前要自己比。
+    // 專案、GPT 裡的對話從網址認不出來，看有沒有訊息。之後還會轉址的（新對話頁、暫時路徑）不記
+    const settled = !isNewPage(location.pathname) && !isPendingConversationPath(location.pathname);
+    const convo = settled && (inExistingConvo || before.size) ? location.pathname : null;
+    current = unsent = { text, full: toSend, convo, persona: withPersona, before, entered: false };
     if (sendToClaude(toSend)) {
+      // 寫入成功才算帶過人設：送出失敗後重送仍要前置，否則對話建立後（裁決 B）就再也補不上。
+      if (withPersona) personaSent = true;
       watchResponse(baseline, prev);
     } else {
-      // 送出失敗：重置 busy 並清掉佇列（否則排隊中的訊息會永遠卡住），還原提示
-      busy = false;
-      queued.length = 0;
-      if (pen) pen.placeholder = t("pen_placeholder");
+      line.remove(); // 送出失敗：連同排隊的都放回輸入框，不讓它只留在一換頁就清掉的畫面上
+      takeBackUnsent();
+      giveBack();
     }
   }
 
@@ -932,11 +1279,14 @@
     const ed = document.querySelector(SELECTORS.editor);
     if (!ed) {
       ink(t("no_editor"), "rd-diary");
-      // busy／佇列的重置一律交給呼叫端 startTurn 同步處理，避免「非同步 callback 設 busy」
-      // 與「同步設 busy」互相競態（例如失敗 callback 晚一步把新一輪的 busy 清掉）。
+      // 狀態與佇列一律交給呼叫端 startTurn 同步處理，避免失敗 callback 晚一步，
+      // 把新一輪的狀態清掉。
       return false;
     }
     ed.focus();
+    const was = squash(ed.textContent);
+    // 上次沒送出的同一句還留在輸入框：再寫一次，本來就會和寫之前一樣
+    const again = !!lastWrite && lastWrite.text === text && lastWrite.wrote === was;
     let inserted = false;
     try {
       // 用 Selection API 精確選取「編輯器內部」的內容再覆寫，避免 execCommand("selectAll")
@@ -955,21 +1305,73 @@
     if (!inserted) {
       // execCommand 失敗時不派發合成 beforeinput：ProseMirror 類編輯器靠 DOM 變動觀察器
       // 取得輸入，合成事件不會觸發瀏覽器的預設插入，文字其實寫不進去，只會拖到
-      // watchResponse 逾時才解鎖。直接提示並回傳 false，由呼叫端立即重置 busy／佇列。
+      // watchResponse 逾時才解鎖。直接提示並回傳 false，由呼叫端立即放棄本回合。
       ink(t("insert_fail"), "rd-diary");
       return false;
     }
     let attempts = 0;
+    const mine = unsent;
+    // 寫進去之後的樣子，按送出鍵前用來認出內容被平台換掉了沒。編輯器可能隨即整理格式
+    // （例如「1. 」轉成清單），所以整理完再記一次
+    let wrote = squash(ed.textContent);
+    Promise.resolve().then(() => {
+      wrote = squash(ed.textContent);
+      if (wrote !== was) lastWrite = { text, wrote };
+      overlay.querySelector("#rd-pen").focus(); // 等 focusin 的計時器才還，這之間按的鍵會混進這一則
+    });
+    // 看起來送出了，不代表平台收下了（例如用量上限、離線）。過了 3 秒那句還原封不動留在平台的輸入框、
+    // 頁面上也沒有新訊息，就當成沒送出。看到本回合結束為止：平台可能只是慢，也可能更晚才失敗、把字放回去
+    const look = () => {
+      // 網址換了、還沒輪到 checkUrl：畫面可能已經是別頁的，維持換之前的判斷
+      if (location.href !== lastUrl) return;
+      const box = document.querySelector(SELECTORS.editor);
+      const left = box ? squash(box.textContent) : "";
+      const refused = !!left && (left === wrote || sameText(left, text)) && !newUserMessages(mine).length;
+      unsent = refused ? mine : null;
+      mine.entered = false; // 這裡已經看過頁面，歸還時不必再拿別的對話來比
+    };
+    const watch = () => {
+      if (current !== mine || phase !== "turn") return; // 回合結束或闔上日記後，交給網址監看（見 checkUrl）
+      look();
+      setTimeout(watch, 100);
+    };
+    const sent = () => {
+      if (unsent === mine) unsent = null;
+      mine.look = look;
+      setTimeout(watch, 3000);
+    };
     const trySend = () => {
+      checkUrl();
+      if (unsent !== mine) return; // 文字已經還給使用者（例如切走了）：別再送，也別按另一個對話的送出鍵（那裡可能有草稿）
+      if (!extValid()) return; // 認不出換頁了沒，也不按
+      // 輸入框或裡面的字被平台換掉：按下去送的是別的草稿。這一則稍後會還給使用者
+      const box = ed.isConnected ? ed : document.querySelector(SELECTORS.editor);
+      const now = box ? squash(box.textContent) : "";
+      const ours = sameText(now, text) || (!!now && now === wrote && (now !== was || again));
+      if (!ours) {
+        if (!now) mine.entered = true; // 清空了：也可能是別的方式送出了（例如按住 Enter），歸還前先看頁面上有沒有
+        if (appearedOnPage(mine)) return sent();
+        // 還是寫之前的樣子：可能晚一點才放進來，等一下；一直沒有就是沒寫進去（平台改回去了）
+        if ((!now || now === was) && attempts++ < 10) setTimeout(trySend, 50);
+        return;
+      }
+      wrote = now;
       const btn = document.querySelector(SELECTORS.sendBtn);
-      if (btn && !btn.disabled) {
+      if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
         btn.click();
+        sent();
         return;
       }
       if (attempts++ < 10) {
         setTimeout(trySend, 50);
         return;
       }
+      if (composing) { // 下面要借用焦點，會打斷使用者正在選的字：等選完
+        setTimeout(trySend, 100);
+        return;
+      }
+      mine.entered = true;
+      ed.focus(); // 有的平台只在輸入框有焦點時才收 Enter
       ["keydown", "keyup"].forEach((type) =>
         ed.dispatchEvent(
           new KeyboardEvent(type, {
@@ -982,6 +1384,30 @@
           })
         )
       );
+      overlay.querySelector("#rd-pen").focus();
+      // 輸入框很快清空就是收下了。過了約 0.5 秒才清空、或剛來到新對話頁時，可能是平台這時才換上
+      // 新頁的內容，頁面上還要多出使用者的訊息才算。
+      // 其他情形（或輸入框被換掉）當成沒送出，切走或逾時會還給使用者
+      const cleared = () => !ed.textContent.trim();
+      if (cleared()) return sent();
+      let beats = 0;
+      mine.look = () => {
+        if (location.href !== lastUrl) return; // 擴充失效、認不出換頁：眼前可能是別的對話，不拿它來判斷，之後還給使用者
+        if (appearedOnPage(mine)) return sent(); // 換掉輸入框的也看得出來
+        if (ed.isConnected && cleared()) {
+          const unsure = recentMove || beats >= 5;
+          if (!unsure || newUserMessages(mine).length) return sent();
+        }
+      };
+      const confirm = () => {
+        checkUrl();
+        if (unsent !== mine) return;
+        mine.look();
+        beats++; // 看完第 5 次就滿 0.5 秒了：網址監看也會呼叫 look，接在後面的不能再算「很快清空」
+        // 闔上日記後交給網址監看（見 checkUrl），不必一直看；前 0.5 秒照看，beats 才數得對
+        if (beats < 5 || (current === mine && phase === "turn")) setTimeout(confirm, 100);
+      };
+      setTimeout(confirm, 100);
     };
     setTimeout(trySend, 50);
     return true;
@@ -998,9 +1424,8 @@
 
     const timer = setInterval(() => {
       if (!extValid()) {
-        clearInterval(timer);
-        if (timer === activeResponseTimer) activeResponseTimer = null;
-        return;
+        unqueue(); // 等不到回覆也就不知道何時能送下一則：還給使用者
+        return finish(timer, waiting, t("stale_tab"));
       }
       ticks++;
       const streaming = !!document.querySelector(SELECTORS.stopBtn);
@@ -1039,16 +1464,14 @@
     clearInterval(timer);
     if (timer === activeResponseTimer) activeResponseTimer = null;
     if (waiting) waiting.remove();
+    const seq = resetSeq;
     const after = () => {
-      busy = false;
-      if (queued.length) return startTurn(queued.shift());
+      checkUrl(); // 要在 settle 之前：首訊轉址靠 phase 認出是同一回合，否則排隊的訊息會被清掉
+      if (seq !== resetSeq) return; // 等待期間換頁或闔上 → 本回合已被放棄
+      if (current && current.look) current.look(); // 不到 3 秒就回完（例如平台沒收、只回一句錯誤）：還沒看過有沒有收下
+      settle();
       const pen = overlay && overlay.querySelector("#rd-pen");
-      if (pen) {
-        pen.placeholder = t("pen_placeholder");
-        // sendToClaude 期間焦點被移到底層編輯器；回完後搶回日記輸入框，
-        // 否則使用者後續輸入會打進隱藏的底層編輯器，且 Enter 可能誤送。
-        pen.focus();
-      }
+      if (pen && phase === "idle") pen.focus();
     };
     ink(text || t("no_echo"), "rd-diary", after);
   }

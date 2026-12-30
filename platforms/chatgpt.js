@@ -32,16 +32,25 @@
     selectors: {
       // ProseMirror contenteditable div（主輸入框）
       editor: '#prompt-textarea, div[contenteditable="true"]',
-      // 送出按鈕（data-testid 優先，aria-label 作 fallback）
+      // 送出按鈕。aria-label 要整個字串相等：對話標題含 Send 時，側邊欄的對話選單鈕也會對到，
+      // 而且排在真正的送出鍵前面，會按錯
       sendBtn:
-        'button[data-testid="send-button"], button[aria-label*="Send"]',
+        'button[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send message"]',
       // 停止按鈕（僅串流中顯示）
       stopBtn:
-        'button[data-testid="stop-button"], button[aria-label*="Stop"]',
+        // 中文介面的停止鍵 aria-label 是「停止」且無 data-testid（2026-12 實測）。整個字串相等才算：
+        // 用子字串比對會連「停止朗讀」、標題含 Stop 的對話選單鈕之類一起對到，一直被判定為串流中、送不出下一則。
+        // 英文字樣沒有實機確認，列出已知的幾種寫法。
+        'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="Stop response"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="停止"]',
       // AI 回覆訊息容器
-      response: '[data-message-author-role="assistant"]',
+      // 2026-12 改版後已無 data-message-author-role。外層 data-transcript-key 的值會變
+      // （12-22 實測 "assistant-message-0"、12-23 實測 "assistant-item"），兩次都穩定存在的是
+      // 內層 data-chatgpt-assistant-response，只認它。不比對外層 key：outermost() 會留外層，
+      // 外層若另有非回覆的 assistant- 項目（例如推理摘要）就會被當成回覆寫進日記。舊屬性保留作 fallback。
+      response:
+        '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]',
       // 使用者訊息容器
-      userMsg: '[data-message-author-role="user"]',
+      userMsg: '[data-message-author-role="user"], [data-transcript-key^="user-"]',
       // 剔除無障礙標籤與按鈕等雜訊
       noise: '.sr-only, [class*="sr-only"], button',
       // 側邊欄歷史對話連結（URL 型如 /c/<uuid>）
@@ -61,6 +70,12 @@
     // 既有對話頁：/c/<uuid>（20 位以上英數連字號）
     isExistingConversationPath: function (pathname) {
       return /^\/c\/[0-9a-f-]{20,}$/i.test(pathname);
+    },
+
+    // 首訊送出後的暫時路徑（2026-12 實測：/c/local-chatgpt%3A<uuid>，約 4 秒後換成正式 /c/<id>）。
+    // content.js 據此把兩段跳轉視為同一回合，不重置日記。
+    isPendingConversationPath: function (pathname) {
+      return /^\/c\/local-chatgpt(%3A|:)[0-9a-f-]{20,}$/i.test(pathname);
     },
 
     // ChatGPT 的輸入框為 ProseMirror contenteditable，寫入策略與 claude.ai 相同。

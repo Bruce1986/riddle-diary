@@ -72,7 +72,11 @@ jobs:
   # 本來就該紅，不該靜默跳過。
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # 本機實測約 85 秒（39 隻突變 × SPA 測試檔）；上限留寬裕但擋住失控
+    timeout-minutes: 60 # 每份約 61 隻突變，每隻跑一次 SPA 測試檔（本機 4 份平行跑約 18～28 分鐘，看機器忙不忙）；上限留寬裕但擋住失控
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # SHA pin 與註解慣例同 build job（確切版本，非浮動 v4）
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -85,4 +89,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run mutation check
-        run: npm run test:mutation
+        run: npm run test:mutation -- ${{ matrix.part }}/4

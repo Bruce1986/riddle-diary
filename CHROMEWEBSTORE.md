@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — 墨水日記 · Ink Diary
 
-> Last Updated: 2026-07-07
+> Last Updated: 2026-12-27
 
 ## Store Listing
 
@@ -38,7 +38,7 @@
 5. 點擊右上角的「闔上」可暫時關閉此主題；關閉後右下角會浮出小書本「翻回日記」按鈕，點一下即可翻回（也可從 Chrome 工具列的擴充功能圖示重新開啟）。
 
 隱私說明：
-本擴充功能完全在本地運作，不包含任何對外連線代碼（無 fetch、XMLHttpRequest 等）。我們不會蒐集、儲存或傳送您的任何個人資料、對話內容或使用數據。您的所有設定皆保存在您的本地瀏覽器中。
+本擴充功能完全在本地運作，不包含任何對外連線代碼（無 fetch、XMLHttpRequest 等）。我們不會蒐集或傳送您的任何個人資料、對話內容或使用數據。您的所有設定皆保存在您的本地瀏覽器中；頁面重新載入或離開時還沒送出的字只會暫存在該分頁，放回日記後刪除。
 
 免責聲明：
 本擴充功能為非官方的趣味主題修改（Reskin）工具，與 Anthropic (Claude)、OpenAI (ChatGPT)、Google (Gemini) 無任何關聯、授權或代言關係。
@@ -56,7 +56,7 @@ zh-Hant (繁體中文)
 ## English Locale (en) — Chrome Web Store Multi-Locale Listing
 
 > Ready to paste when uploading the English locale in the Chrome Web Store Developer Dashboard.
-> Last Updated: 2026-07-07
+> Last Updated: 2026-12-27
 
 **Extension Name** [REQUIRED]
 Ink Diary
@@ -92,7 +92,7 @@ How to use:
 5. Click "Close" in the top-right to dismiss the theme; a small floating book button appears at the bottom-right to bring it back with one click (or reopen it from the Chrome toolbar extension icon).
 
 Privacy:
-This extension operates entirely locally. It contains no outbound network requests (no fetch, XMLHttpRequest, WebSocket, or any other form of external communication). We collect, store, and transmit none of your personal data, conversation content, or usage metrics. All preferences are saved in your local browser storage.
+This extension operates entirely locally. It contains no outbound network requests (no fetch, XMLHttpRequest, WebSocket, or any other form of external communication). We collect and transmit none of your personal data, conversation content, or usage metrics. All preferences are saved in your local browser storage; if a page reloads or you leave it, text you have not sent yet is held in that tab only, then put back into the diary and deleted.
 
 Disclaimer:
 This is an unofficial, fan-made visual reskin tool with no affiliation, authorization, or endorsement from Anthropic (Claude), OpenAI (ChatGPT), or Google (Gemini).
@@ -179,6 +179,13 @@ https://github.com/bruce1986/riddle-diary/issues
 |---------|------|---------|--------|
 | 0.3.1 | 2026-07-06 | 準備首次 Chrome Web Store 上架，調整 Manifest 與隱私政策宣告。 | Draft |
 | 0.4.0 | 2026-07-07 | 加入 ChatGPT 與 Gemini 平台支援；一個擴充，三大 AI 平台同款日記體驗。 | Draft |
+| 0.4.1 | 2026-12-22 | 修正新版 Chrome 下三站日記都顯示不出回覆；跟上 ChatGPT 改版；修正開場白重複。 | Draft |
+| 0.4.2 | 2026-12-23 | ChatGPT 回覆 selector 改抓穩定屬性；濾掉 Claude 回覆尾端時間戳；人設只在新對話第一則前置。 | Draft |
+| 0.4.3 | 2026-12-23 | 濾掉 Claude 回覆開頭的思考／工具狀態列（TurnStatus）。 | Draft |
+| 0.4.4 | 2026-12-23 | 翻書動畫中換頁不再殘留透明書封；第一則寫入失敗後重送仍前置人設；ChatGPT 回覆只取內層容器；Claude 停止鍵不再用「停止」子字串比對。 | Draft |
+| 0.4.5 | 2026-12-26 | ChatGPT、Gemini 中文停止鍵改成比對整個字串，「停止朗讀」之類的按鈕不再讓回覆一直被判為串流中。 | Draft |
+| 0.4.6 | 2026-12-27 | 回合進行中從歷史面板切到別的對話時放棄本回合，排隊的訊息不再送進那個對話；平台換頁較慢時不再把前一段對話鋪進新對話；剛切換對話就寫的訊息不再遺失；在對話仍在生成時寫的訊息，等生成完才送出，不再讓日記卡住；擴充更新後沒重新整理的分頁不再送出，會提示重新整理；闔上日記期間換到新對話，第一則照樣帶上人設；剛切換對話就寫的訊息，等新對話載入完才送出；還沒送出就闔上日記或切走、或是送不出去，文字會放回輸入框。 | Draft |
+| 0.4.7 | 2026-12-29 | 切到別的對話、15 秒還沒載好時，剛寫的字放回輸入框，不再自動送進上一個對話；書封還蓋著時，不再送出看不見的草稿；只差符號的句子（例如 1+2 與 1-2）不再當成同一句（清單、粗體這類格式記號除外）；闔上日記後不再每 0.1 秒檢查平台收下了沒。 | Draft |
 
 
 ## Review Notes

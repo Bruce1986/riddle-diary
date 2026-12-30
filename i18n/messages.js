@@ -37,6 +37,7 @@
       no_editor:          "（紙頁無法與底下的墨池相連…請確認頁面已開啟一個對話）",
       insert_fail:        "（紙頁無法把墨水寫入底下的輸入框…請重新整理頁面或手動輸入）",
       load_fail:          "（記憶似乎有些模糊，無法載入此篇章…請嘗試重新整理頁面）",
+      stale_tab:          "（日記剛換了新版，這一頁的墨跡斷了…還沒送出的字請先複製，再重新整理頁面）",
 
       // ── Popup ──────────────────────────────────────────────────────
       popup_h1:           "墨水日記 · Ink Diary",
@@ -81,6 +82,7 @@
       no_editor:          "(The page cannot reach the ink pool below… please ensure a conversation is open)",
       insert_fail:        "(The page cannot write your ink into the box beneath… refresh the page or type directly)",
       load_fail:          "(The memories seem blurred — this chapter could not be loaded… try refreshing the page)",
+      stale_tab:          "(The diary was just updated and lost touch with this page… copy anything unsent, then refresh)",
 
       // ── Popup ──────────────────────────────────────────────────────
       popup_h1:           "墨水日記 · Ink Diary",
