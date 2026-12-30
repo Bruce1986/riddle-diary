@@ -3027,20 +3027,21 @@ describe("寫下的字：送進當時的對話剛好一次，或回到日記輸�
     });
   }
 
-  it("ChatGPT 的 GPT 頁第一則按 Enter 送出後闔上，轉址後平台才顯示整理過格式的那句：已送出的字不得再出現", () => {
+  for (const to of ["/c/", "/g/g-1/c/"]) for (const persona of [true, false]) for (const closed of [true, false]) it(`ChatGPT 的 GPT 頁第一則（${persona ? "" : "沒有"}人設）按 Enter 送出${closed ? "後闔上" : ""}，平台轉址到 ${to}…、換掉輸入框並顯示整理過格式的那句：已送出的字不得再出現`, () => {
     const p = livePlatform({ url: "/g/g-1", chatgpt: true, button: false, onEnter: "ignore" });
     p.h.clock.tick(1000);
-    p.h.chrome.fire({ rd_persona: { newValue: false } });
+    if (!persona) p.h.chrome.fire({ rd_persona: { newValue: false } });
     p.h.type("- 牛奶");
     p.h.clock.tick(2000);
-    p.h.click(p.h.doc.getElementById("rd-close"));
-    p.h.clock.tick(1000);
-    p.h.nav("/c/" + "b".repeat(24));
+    const wrote = p.editor().textContent;
+    if (closed) p.h.click(p.h.doc.getElementById("rd-close"));
+    p.h.clock.tick(closed ? 1000 : 50);
+    p.h.nav(to + "b".repeat(24));
     p.editor().remove();
     p.h.page.addEditor().id = "prompt-textarea";
-    p.h.page.addUserMsg("牛奶").setAttribute("data-message-author-role", "user");
+    p.h.page.addUserMsg(wrote.replace("- 牛奶", "牛奶")).setAttribute("data-message-author-role", "user");
     p.h.clock.tick(3000);
-    p.h.click(p.h.reopenBtn());
+    if (closed) p.h.click(p.h.reopenBtn());
     p.h.clock.tick(3000);
     assert.strictEqual(p.h.pen().value, "");
     p.h.cleanup();

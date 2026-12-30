@@ -661,7 +661,8 @@
     // 新對話頁之間只要參數不同就算切走：無痕／臨時對話整段都停在新對話頁，只差參數
     const newToNew = isNewPage(oldPath) && isNewPage(location.pathname);
     const samePlace = newToNew ? location.search === oldSearch : location.pathname === oldPath;
-    if (!samePlace && !becameConvo) leave(true);
+    // 不是使用者點的可能是平台轉址（GPT、專案頁送出第一則後），那裡的訊息就是這一句；寫在既有對話裡的，歸還時會自己比網址
+    if (!samePlace && !becameConvo) leave(pickedFromHistory);
     // 初次落在非 overlay 路由時 overlay 尚未建立；導航進 overlay 路由就在此補建
     // （監看已於 boot() 無條件開跑），與 boot() 的分支語意一致。
     if (!overlay) {

@@ -134,8 +134,8 @@ const MUTATIONS = [
   },
   {
     name: "從新對話頁點歷史面板切走不算切走（送出另一個對話的草稿）",
-    find: "if (!samePlace && !becameConvo) leave(true);",
-    replace: "if (!samePlace && !(wasNonConvo && intoConvo)) leave(true);",
+    find: "if (!samePlace && !becameConvo) leave(pickedFromHistory);",
+    replace: "if (!samePlace && !(wasNonConvo && intoConvo)) leave(pickedFromHistory);",
   },
   {
     name: "首訊轉址後不更新節點所屬的對話（闔上再翻回要白等到過期）",
@@ -154,13 +154,13 @@ const MUTATIONS = [
   },
   {
     name: "不經面板換到別的對話不算切走（送出另一個對話的草稿）",
-    find: "if (!samePlace && !becameConvo) leave(true);",
-    replace: "if (!samePlace && (wasNonConvo || !intoConvo || pickedFromHistory) && !becameConvo) leave(true);",
+    find: "if (!samePlace && !becameConvo) leave(pickedFromHistory);",
+    replace: "if (!samePlace && (wasNonConvo || !intoConvo || pickedFromHistory) && !becameConvo) leave(pickedFromHistory);",
   },
   {
     name: "離開對話頁不算切走（按下那一頁的送出鍵）",
-    find: "if (!samePlace && !becameConvo) leave(true);",
-    replace: "if (!samePlace && !becameConvo && onOverlayPath()) leave(true);",
+    find: "if (!samePlace && !becameConvo) leave(pickedFromHistory);",
+    replace: "if (!samePlace && !becameConvo && onOverlayPath()) leave(pickedFromHistory);",
   },
   {
     name: "既有對話忙碌中換頁也當成首訊轉址（排隊訊息送進別的對話）",
@@ -1225,6 +1225,11 @@ const MUTATIONS = [
     name: "GPT、專案頁的第一則也記成對話（轉址後認不出已送出的字，又放回）",
     find: "settled && (inExistingConvo || before.size) ?",
     replace: "settled ?",
+  },
+  {
+    name: "平台自己轉址也當成使用者切走（GPT 頁第一則已送出的字又放回）",
+    find: "if (!samePlace && !becameConvo) leave(pickedFromHistory);",
+    replace: "if (!samePlace && !becameConvo) leave(true);",
   },
   {
     name: "行內程式碼的記號沒列進格式整理",
